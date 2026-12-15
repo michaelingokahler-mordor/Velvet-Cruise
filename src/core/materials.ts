@@ -1,6 +1,8 @@
 // Light belongs to windows and lenses, not every pale pixel of a lit sprite.
 // Rectangles refer to the existing source art; colour still rejects their frames.
 const WINDOWS:Record<string,number[][]>={
+  cove_villa_tower_lit:[[24,28,45,41],[57,42,83,60]],
+  cove_villa_loggia_lit:[[56,29,77,42],[70,53,81,67],[54,52,61,69],[24,52,40,64]],
   house_lit:[[13,35,22,47],[31,35,40,47],[12,54,26,70],[62,52,85,65]],
   cabin_lit:[[19,38,32,51],[51,38,64,51]],
   cabin_snow_lit:[[19,38,32,51],[51,38,64,51]],

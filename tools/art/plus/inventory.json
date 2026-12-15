@@ -1,5 +1,5 @@
 {
-  "classicAtlasSha256": "8ea8b7d43f74e19dba37188b54e3a10ff8eac07c4d7e7c4d6a8ae5da415891ed",
+  "classicAtlasSha256": "d2ff140b2a1e5d07671a2f968aaa03204ba869f555ce1dd4bf17642c46d0ae64",
   "sprites": {
     "redwood": {
       "motif": "redwood",
@@ -481,6 +481,22 @@
       ],
       "states": []
     },
+    "cove_villa_loggia_lit": {
+      "motif": "cove_villa_loggia_lit",
+      "classicSize": [
+        96,
+        80
+      ],
+      "states": []
+    },
+    "cove_villa_tower_lit": {
+      "motif": "cove_villa_tower_lit",
+      "classicSize": [
+        96,
+        80
+      ],
+      "states": []
+    },
     "house": {
       "motif": "house",
       "classicSize": [
@@ -667,6 +683,22 @@
     },
     "shack": {
       "motif": "shack",
+      "classicSize": [
+        104,
+        64
+      ],
+      "states": []
+    },
+    "shack_lagoon": {
+      "motif": "shack_lagoon",
+      "classicSize": [
+        104,
+        64
+      ],
+      "states": []
+    },
+    "shack_veranda": {
+      "motif": "shack_veranda",
       "classicSize": [
         104,
         64
@@ -7274,6 +7306,14 @@
       "classicSize": [
         44,
         20
+      ],
+      "states": []
+    },
+    "beach_rail": {
+      "motif": "beach_rail",
+      "classicSize": [
+        52,
+        18
       ],
       "states": []
     },

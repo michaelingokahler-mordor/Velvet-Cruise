@@ -1,5 +1,15 @@
 # Coral Bluffs – Hügel, Siedlungen und Felskurven
 
+## Küstenroute, Paket 1
+
+Zwei Felsprofile, eine hellere Reihe im Hintergrund und unterschiedlich tiefe Einschnitte prägen die Küste. Der Leuchtturm steht weiter hinter der ersten langen Linkskurve auf einem eigenen Plateau. Der Felsfuß und die Kollisionsgrenzen bleiben erhalten.
+
+Die Küstenkulissen liegen in `src/game/coast-backdrop.ts`. Die Zufahrten in Surfside und die beleuchteten Höfe in Twilight Bay entstehen in `src/game/coast-verge.ts`. Die Fassaden verwenden dieselben Anker und Abmessungen wie die ursprünglichen Hindernisse. Den fünf neuen Motiven in `tools/art/scenery/make_coast.mjs` folgen beim Grafikexport die üblichen Schritte für Classic und Plus.
+
+Mit `node tools/qa/check-coast-art.mjs` lassen sich beide Grafikmodi, der Abstand der Zufahrten zur Fahrbahn und der nahtlose Panoramaumlauf prüfen. Ein zusätzlicher Git-Stand als Argument ermöglicht den Vergleich von Straßen, Hindernissen, Gabelungen und Zeitvorgaben auf allen 16 Routen. Als Referenz dient `20e41d8` für main oder `dfc1646` für die Variante mit Demo E.
+
+Die folgenden Angaben, einschließlich des pixelgenauen Vergleichs der damaligen Berge, dokumentieren die früheren Versionen.
+
 Stand: 22. Oktober 2026. Installierter Build: `coral-bluffs-8c6492ab21cd`.
 
 ## Zweiter Durchgang: Felsstruktur
