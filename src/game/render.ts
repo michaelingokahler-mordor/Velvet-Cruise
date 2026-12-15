@@ -1,7 +1,7 @@
 // The pseudo-3D scaling road: sky and coast backdrops, the ocean with its
 // sun glitter, cliffs, guardrails, scenery, traffic and the player's car,
 // all painted back-to-front into the 320x180 framebuffer.
-import { FB, W, H, Col, Spr, mix, rgb, colR, colG, colB, rgbc } from "../core/fb";
+import { FB, W, H, Col, Spr, mix, rgb } from "../core/fb";
 import { SpriteBank } from "../core/assets";
 import { drawText, textWidth } from "../core/font";
 import { HORIZON, FOCAL, CAM_H, PLAYER_Z, SPR_S, SEG_LEN, ROAD_W, DRAW_DIST, FOG_START, LANES, RAIL_X, MAX_SPEED } from "./config";
@@ -10,6 +10,7 @@ import type { Seg, SprInst } from "./track";
 import { TUN_H, TUN_W, PORTAL_W, PORTAL_H } from "./track";
 import type { Race, Car } from "./race";
 import type { CovePoint } from "./cove";
+import { smooth, type ForkArm } from './fork-scenery';
 import { LANDSCAPES } from './landscape';
 import { navigationArt } from './navigation-art';
 import { ScaledSurface, type DrawSurface } from '../core/draw-surface';
@@ -468,10 +469,13 @@ export class Renderer {
     // fog and dust swallow the distance
     const thick = Math.max(fogW, sandW * 0.85, rain * 0.3, snowW * 0.26);
     const camY = race.playerY + CAM_H;
-    const st = race.stageBlend;
+    // Let the skyline and light lead the weather. Use the same world interval
+    // on either side of the join, even when the camera drops the old fork.
+    const st = this.scenicBlend(race);
     const thA = THEMES[st.from], thB = THEMES[st.to];
     const blendT = st.t;
     const th = blendT >= 0.5 ? thB : thA;
+    const skyHaze = mix(thA.haze, thB.haze, blendT);
     const tint = [
       thA.tint[0] + (thB.tint[0] - thA.tint[0]) * blendT,
       thA.tint[1] + (thB.tint[1] - thA.tint[1]) * blendT,
@@ -481,17 +485,15 @@ export class Renderer {
     const heading = race.bgHeading + race.viewTurn;
     const skyOff = 160 + heading * 0.45;
     const farOff = 160 + heading * 1.0;
-    const sunXA = wrapNear(thA.sunX + 160 - skyOff, 640)*this.scale;
-    const sunXB = wrapNear(thB.sunX + 160 - skyOff, 640)*this.scale;
-    const sunX = sunXA + (sunXB - sunXA) * blendT;
-
-    // backdrop (cross-faded across stage changes)
-    this.background(fb, thA, skyOff, farOff, sunXA);
+    // Keep the sun and its reflection on one path across the panorama seam.
+    const drift = thB.sunX - thA.sunX;
+    const sunX = wrapNear(thA.sunX + drift * blendT + 160 - skyOff, 640) * this.scale;
+    this.background(fb, thA, skyOff - drift * blendT, farOff, sunX);
     if (blendT > 0.001 && st.from !== st.to) {
-      this.background(this.scratch, thB, skyOff, farOff, sunXB);
+      this.background(this.scratch, thB, skyOff + drift * (1 - blendT), farOff, sunX);
       blendInto(fb, this.scratch, blendT);
     }
-    if (thick > 0.01) fb.rectA(0, 0, this.fb.w, this.fb.h, mix(thA.haze, thB.haze, blendT), 0.62 * thick);
+    if (thick > 0.01) fb.rectA(0, 0, this.fb.w, this.fb.h, skyHaze, 0.62 * thick);
     // Heat distorts the distant backdrop before roads, signs and sprites exist.
     // Near silhouettes therefore stay stable throughout the shimmer cycle.
     const heat=race.weatherAmt('heat')*(1-race.tunnelAmt);
@@ -536,7 +538,7 @@ export class Renderer {
       let fogT = Math.min(1, fd * fd * 1.1);
       if (thick > 0.01) fogT = Math.max(fogT, thick * Math.min(1, 1 - Math.exp(-d * 7.5)));
       // deep in a tunnel things fade into the dark, not into the evening haze
-      const haze = s.tunnel ? mix(sth.haze, TUN_DARK, 0.6) : mix(sth.haze, th.haze, 0.5);
+      const haze = s.tunnel ? mix(sth.haze, TUN_DARK, 0.6) : mix(sth.haze, skyHaze, 0.5);
       this.segment(s, n, sth, fogT, haze, camX, camY, sunX, th);
       if (s.cz1 > PLAYER_Z - SEG_LEN * 0.5) this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, fogT, haze);
       else nearList.push(s);
@@ -556,7 +558,17 @@ export class Renderer {
       const sth = THEMES[s.theme];
       this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, 0, sth.haze, propsNear);
     }
-    this.weather(race, mix(thA.haze, thB.haze, blendT));
+    this.weather(race, skyHaze);
+  }
+
+  private scenicBlend(race: Race): Race["stageBlend"] {
+    const seg = race.playerSeg;
+    const fork = seg.fork >= 0 ? race.fork : race.track.forks[seg.stage - 1];
+    if (!fork || (seg.fork >= 0 && !race.forkSide)) return race.stageBlend;
+    const offset = race.playerZ / SEG_LEN - fork.end;
+    if (offset < -154 || offset >= 230) return race.stageBlend;
+    const path = race.track.path;
+    return { from: path[fork.col], to: path[fork.col + 1], t: smooth((offset + 154) / 384) };
   }
 
   // --------------------------------------------------------------- weather
@@ -821,51 +833,86 @@ export class Renderer {
   private segment(s: Seg, n: Seg, th: Theme, fogT: number, haze: Col, camX: number, camY: number, sunX: number, cur: Theme): void {
     const fb = this.fb;
     const { Y1, W1, Y2, W2 } = s;
-    const front = Y2 < Y1; // facing the camera (not hidden behind a crest)
+    // A flat strip only contributes if it covers a scanline. Hills, lights
+    // and sprites can rise above it and still run through their own passes.
+    const front = Math.ceil(Y2 - .5) < Math.ceil(Y1 - .5);
     const alt = (s.i >> 2) & 1;
     const stripe = (s.i >> 3) & 1;
     const f = (c: Col) => (fogT > 0.003 ? mix(c, haze, fogT) : c);
     const land = th.side === "land";
     // a split draws two roads (left & right); a plain road is drawn once
     const two = s.fork >= 0 && s.oR1 - s.oL1 > 1;
+    const split = s.forkLand;
     const xL1 = this.fb.w / 2 + (s.cx1 + s.oL1 - camX) * s.S1, xL2 = this.fb.w / 2 + (s.cx2 + s.oL2 - camX) * s.S2;
     const xR1 = this.fb.w / 2 + (s.cx1 + s.oR1 - camX) * s.S1, xR2 = this.fb.w / 2 + (s.cx2 + s.oR2 - camX) * s.S2;
     const xC1 = this.fb.w / 2 + (s.cx1 + s.oC1 - camX) * s.S1, xC2 = this.fb.w / 2 + (s.cx2 + s.oC2 - camX) * s.S2;
     if (front) {
       const ground = f(LANDSCAPES[s.theme]?.colors[1] ?? (stripe ? th.groundA : th.groundB));
       const shoulder = f(stripe ? th.sandA : th.sandB);
-      if (land) {
+      if (split) {
+        // Each side keeps its destination colour even if the driver changes
+        // direction at the last moment. Only the outer right can face the sea.
+        fb.trap(Y2, 0, xC2, Y1, 0, xC1, f(split.left.ground));
+        fb.trap(Y2, xC2, land ? fb.w : xR2, Y1, xC1, land ? fb.w : xR1, f(split.right.ground));
+      } else if (land) {
         // inland: ground on both sides
         fb.trap(Y2, 0, this.fb.w, Y1, 0, this.fb.w, ground);
       } else {
         // land side ground (and the median of a split) and sea side water
         fb.trap(Y2, 0, xR2, Y1, 0, xR1, ground);
-        const sea = mix(((s.i / 5) | 0) & 1 ? th.seaA : th.seaB, th.seaH, Math.min(1, fogT * 1.2 + 0.08 * fogT));
-        const beachOut = 1.12 + 0.02 + s.beach;
-        this.seaTrap(Y2, xR2 + W2 * beachOut, Y1, xR1 + W1 * beachOut, sea, cur.glitter, cur.glitter2, sunX, cur.sunGlow*(cur.id==='crystal-lake'?.48:1), fogT, th.id==='crystal-lake');
+      }
+      if (!land) {
+        const coast = split ? THEMES[this.race!.track.forks[s.fork].right] : th;
+        const t = split?.blend ?? 0;
+        const bands = ((s.i / 5) | 0) & 1 ? mix(th.seaA, coast.seaA, t) : mix(th.seaB, coast.seaB, t);
+        const sea = mix(bands, mix(th.seaH, coast.seaH, t), Math.min(1, fogT * 1.28));
+        const beachOut = split?.shore ?? (1.14 + s.beach);
+        const beachFar = split && n.forkLand ? n.forkLand.shore : beachOut;
+        this.seaTrap(Y2, xR2 + W2 * beachFar, Y1, xR1 + W1 * beachOut, sea, cur.glitter, cur.glitter2, sunX, cur.sunGlow*(cur.id==='crystal-lake'?.48:1), fogT, th.id==='crystal-lake');
         // beach / shoulder on the sea side, foam at the water's edge
-        fb.trap(Y2, xR2, xR2 + W2 * beachOut, Y1, xR1, xR1 + W1 * beachOut, shoulder);
+        fb.trap(Y2, xR2, xR2 + W2 * beachFar, Y1, xR1, xR1 + W1 * beachOut, split ? f(split.right.shoulder) : shoulder);
         const lake=th.id==='crystal-lake';
         const foamW = lake ? .008+.004*Math.sin(s.i*.07+this.time*.7) : 0.05 + 0.03 * Math.sin(s.i * 0.15 + this.time * 2.2);
-        fb.trap(Y2, xR2 + W2 * beachOut, xR2 + W2 * (beachOut + foamW), Y1, xR1 + W1 * beachOut, xR1 + W1 * (beachOut + foamW), f(th.foam));
+        fb.trap(Y2, xR2 + W2 * beachFar, xR2 + W2 * (beachFar + foamW), Y1, xR1 + W1 * beachOut, xR1 + W1 * (beachOut + foamW), f(th.foam));
         if (!lake) {
           const wash = .5 + .5 * Math.sin(s.i * .055 - this.time * 1.7);
           const crest = beachOut + .06 + wash * .13;
-          if (((s.i / 9) | 0) % 4 !== 0) fb.trap(Y2, xR2 + W2 * crest, xR2 + W2 * (crest + .012 + wash * .018), Y1, xR1 + W1 * crest, xR1 + W1 * (crest + .012 + wash * .018), f(mix(th.seaA, th.foam, .35 + wash * .35)));
+          const farCrest = crest + beachFar - beachOut;
+          if (((s.i / 9) | 0) % 4 !== 0) fb.trap(Y2, xR2 + W2 * farCrest, xR2 + W2 * (farCrest + .012 + wash * .018), Y1, xR1 + W1 * crest, xR1 + W1 * (crest + .012 + wash * .018), f(mix(th.seaA, th.foam, .35 + wash * .35)));
         }
+      }
+      if (split?.inlet) {
+        const { br, width, node } = split.inlet;
+        const x1 = br < 0 ? xL1 : xR1, x2 = br < 0 ? xL2 : xR2;
+        const next = n.forkLand;
+        const bank1 = x1 + W1 * split.shore, bank2 = x2 + W2 * (next?.shore ?? split.shore);
+        const outer1 = bank1 + W1 * width, outer2 = bank2 + W2 * (next?.inlet?.width ?? width);
+        const lake = THEMES[node], sand = br < 0 ? split.left.shoulder : split.right.shoulder;
+        const water = ((s.i / 5) | 0) & 1 ? lake.seaA : lake.seaB;
+        fb.trap(Y2, x2, bank2, Y1, x1, bank1, f(sand));
+        fb.trap(Y2, bank2, outer2, Y1, bank1, outer1, f(water));
+        fb.trap(Y2, bank2, bank2 + W2 * .01, Y1, bank1, bank1 + W1 * .01, f(lake.foam));
       }
       const roads: [number, number][] = two ? [[xL1, xL2], [xR1, xR2]] : [[xC1, xC2]];
       // shoulders: the land side of every road, both sides inland and along the median
       roads.forEach(([a1, a2], k) => {
-        fb.trap(Y2, a2 - W2 * 1.42, a2, Y1, a1 - W1 * 1.42, a1, shoulder);
-        if (land || (two && k === 0)) fb.trap(Y2, a2, a2 + W2 * 1.42, Y1, a1, a1 + W1 * 1.42, shoulder);
+        const arm = k ? split?.right : split?.left;
+        const verge = arm ? f(arm.shoulder) : shoulder;
+        fb.trap(Y2, a2 - W2 * 1.42, a2, Y1, a1 - W1 * 1.42, a1, verge);
+        if (land || (two && k === 0)) fb.trap(Y2, a2, a2 + W2 * 1.42, Y1, a1, a1 + W1 * 1.42, verge);
+        if (arm && split && W1 > 6) {
+          // A narrow worn lip at the edge of the sand, anchored to the road.
+          const hem = f(mix(arm.shoulder, arm.shade, split.edge * .53));
+          fb.trap(Y2, a2 - W2 * 1.42, a2 - W2 * 1.35, Y1, a1 - W1 * 1.42, a1 - W1 * 1.35, hem);
+          if (land || k === 0) fb.trap(Y2, a2 + W2 * 1.35, a2 + W2 * 1.42, Y1, a1 + W1 * 1.35, a1 + W1 * 1.42, hem);
+        }
       });
       // rumble strips, then tarmac over them (where two roads overlap the tarmac merges)
       const rum = f(alt ? th.rumbleA : th.rumbleB);
-      for (const [a1, a2] of roads) fb.trap(Y2, a2 - W2 * 1.12, a2 + W2 * 1.12, Y1, a1 - W1 * 1.12, a1 + W1 * 1.12, rum);
+      roads.forEach(([a1, a2], k) => fb.trap(Y2, a2 - W2 * 1.12, a2 + W2 * 1.12, Y1, a1 - W1 * 1.12, a1 + W1 * 1.12, split ? f((k ? split.right : split.left).rumble) : rum));
       let tar = f(stripe ? th.asphaltA : th.asphaltB);
       if (s.tunnel && s.i % 4 < 2) tar = f(mix(stripe ? th.asphaltA : th.asphaltB, TUN_LAMP, 0.1)); // pools of lamp light
-      for (const [a1, a2] of roads) fb.trap(Y2, a2 - W2, a2 + W2, Y1, a1 - W1, a1 + W1, tar);
+      roads.forEach(([a1, a2], k) => fb.trap(Y2, a2 - W2, a2 + W2, Y1, a1 - W1, a1 + W1, split ? f((k ? split.right : split.left).asphalt) : tar));
       // glazed ice: a pale blue-white sheen over the tarmac, with a glint stripe running down it
       if (s.ice > 0 && !two) {
         const l = s.iceL, r = s.iceR;
@@ -880,10 +927,10 @@ export class Renderer {
         }
       }
       // edge lines and lane dashes (in a split, each road only paints its own side of the old centre line)
-      const ln = f(th.lane);
       const mid1 = two ? this.fb.w / 2 + (s.cx1 + s.oC1 - camX) * s.S1 : 0;
       const keep = (k: number, a1: number, lx: number) => !two || (k === 0 ? a1 + W1 * lx < mid1 : a1 + W1 * lx > mid1);
       roads.forEach(([a1, a2], k) => {
+        const ln = f(split ? (k ? split.right : split.left).lane : th.lane);
         if (W1 > 8) {
           if (keep(k, a1, -0.94)) fb.trap(Y2, a2 - W2 * 0.96, a2 - W2 * 0.92, Y1, a1 - W1 * 0.96, a1 - W1 * 0.92, ln);
           if (keep(k, a1, 0.94)) fb.trap(Y2, a2 + W2 * 0.92, a2 + W2 * 0.96, Y1, a1 + W1 * 0.92, a1 + W1 * 0.96, ln);
@@ -913,17 +960,49 @@ export class Renderer {
     this.groundLights(s);
     // sea-side guardrail (beside the right road)
     if (!land && s.rail && n.rail) this.rail(s, s.oR1 + ROAD_W * RAIL_X, s.oR2 + ROAD_W * RAIL_X, th, fogT, haze, camX, camY);
-    // land-side wall (cliff / hill / forest / sea wall / sound wall / towers), beside the left road
-    if(s.landscape) this.paintedLand(s,n,th,f,camX,camY,false);
-    else if(th.wall==='sound') this.soundWall(s,n,th,f,camX,camY,false);
-    else if (s.cove || s.bluffs) this.coveLand(s, n, th, f, camX, camY);
-    else if (th.wall === "city") this.cityWall(s, n, th, false, fogT, haze, camX, camY);
-    else if (s.wallH > 0 && n.wallH > 0) this.wall(s, n, th, th.wall, s.oL1 - s.wallOff * ROAD_W, s.oL2 - s.wallOff * ROAD_W, f, camX, camY, false);
-    // right-hand wall of an inland road
-    if(s.landscape?.right)this.paintedLand(s,n,th,f,camX,camY,true);
-    else if(land&&th.wallR==='sound')this.soundWall(s,n,th,f,camX,camY,true);
-    else if (land && th.wallR === "city") this.cityWall(s, n, th, true, fogT, haze, camX, camY);
-    else if (land && s.wallRH > 0 && n.wallRH > 0) this.wall(s, n, th, th.wallR ?? "none", s.oR1 + s.wallROff * ROAD_W, s.oR2 + s.wallROff * ROAD_W, f, camX, camY, true);
+    if (split && n.forkLand) {
+      this.medianBank(s, split.left, n.forkLand.left, xL1, xL2, 1, f);
+      this.medianBank(s, split.right, n.forkLand.right, xR1, xR2, -1, f);
+    }
+    // Once the roads separate, the opposite hillside often lies entirely
+    // outside the frame. Cull before constructing its cross-sections.
+    if (!split || Math.max(xL1, xL2) >= 0) {
+      const left = split ? (c: Col) => f(mix(c, split.left.ground, split.blend)) : f;
+      if (s.landscape) this.paintedLand(s, n, th, left, camX, camY, false);
+      else if (th.wall === 'sound') this.soundWall(s, n, th, left, camX, camY, false);
+      else if (s.cove || s.bluffs) this.coveLand(s, n, th, left, camX, camY);
+      else if (th.wall === "city") this.cityWall(s, n, th, false, fogT, haze, camX, camY);
+      else if (s.wallH > 0 && n.wallH > 0) this.wall(s, n, th, th.wall, s.oL1 - s.wallOff * ROAD_W, s.oL2 - s.wallOff * ROAD_W, f, camX, camY, false);
+    }
+    if (!land || (split && (split.inlet?.br === 1 || Math.min(xR1, xR2) >= fb.w))) return;
+    const right = split ? (c: Col) => f(mix(c, split.right.ground, split.blend)) : f;
+    if (s.landscape?.right) this.paintedLand(s, n, th, right, camX, camY, true);
+    else if (th.wallR === 'sound') this.soundWall(s, n, th, right, camX, camY, true);
+    else if (th.wallR === "city") this.cityWall(s, n, th, true, fogT, haze, camX, camY);
+    else if (s.wallRH > 0 && n.wallRH > 0) this.wall(s, n, th, th.wallR ?? "none", s.oR1 + s.wallROff * ROAD_W, s.oR2 + s.wallROff * ROAD_W, f, camX, camY, true);
+  }
+
+  /** Cross-section of the inner verge. Plants use the exact same level shelf. */
+  private medianBank(s: Seg, a: ForkArm, b: ForkArm, x1: number, x2: number, dir: number, f: (c:Col) => Col): void {
+    if (!a.shelf && !b.shelf) return;
+    if (Math.ceil(s.Y1 - .5) === Math.ceil(s.Y2 - .5) &&
+        Math.ceil(s.Y1 - a.crest * s.S1 - .5) === Math.ceil(s.Y1 - .5) &&
+        Math.ceil(s.Y2 - b.crest * s.S2 - .5) === Math.ceil(s.Y2 - .5)) return;
+    const w1 = s.W1 * dir, w2 = s.W2 * dir;
+    if (dir > 0 ? Math.min(x1, x2) > this.fb.w || Math.max(x1 + 6*w1, x2 + 6*w2) < 0
+                : Math.max(x1, x2) < 0 || Math.min(x1 + 6*w1, x2 + 6*w2) > this.fb.w) return;
+    const q = this.q8;
+    let px = x1 + w1 * 6, py = s.Y1, nx = x2 + w2 * 6, ny = s.Y2;
+    const band = (u: number, v: number, h1: number, h2: number, color: Col) => {
+      q[0] = px; q[1] = py; q[2] = nx; q[3] = ny;
+      q[4] = nx = x2 + w2 * v; q[5] = ny = s.Y2 - h2 * s.S2;
+      q[6] = px = x1 + w1 * u; q[7] = py = s.Y1 - h1 * s.S1;
+      this.fb.poly(q, f(color));
+    };
+    band(a.ridge, b.ridge, a.crest, b.crest, a.shade);
+    band(3.55, 3.55, a.shelf, b.shelf, dir > 0 ? a.light : a.shade);
+    band(2.1, 2.1, a.shelf, b.shelf, a.ground);
+    band(a.foot, b.foot, 0, 0, dir > 0 ? a.shade : a.light);
   }
 
   // ------------------------------------------------------------ city & tunnels
@@ -1210,7 +1289,13 @@ export class Renderer {
 
   /** Technical sound barriers have straight panels and posts, not rock teeth. */
   private soundWall(s:Seg,n:Seg,th:Theme,f:(c:Col)=>Col,camX:number,camY:number,right:boolean):void {
-    const dir=right?1:-1,h0=1350+vnoise(s.i/180,901)*450,h1=1350+vnoise((s.i+1)/180,901)*450;
+    // Taper the panels at both ends of the highway, including a split
+    // whose next stage is still waiting to be attached.
+    const track = this.race!.track;
+    const start = track.forks[s.stage - 1] ? track.stages[s.stage]?.startSeg ?? 0 : 0;
+    const height = (seg: Seg) => (1350 + vnoise(seg.i/180,901)*450) *
+      (seg.forkLand ? 1 - seg.forkLand.blend : smooth((seg.i-start)/85));
+    const dir=right?1:-1,h0=height(s),h1=n.theme === s.theme ? height(n) : 0;
     const off0=right?s.wallROff:s.wallOff,off1=right?n.wallROff:n.wallOff;
     const x0=this.fb.w/2+((s.cx1+(right?s.oR1:s.oL1))-camX+dir*off0*ROAD_W)*s.S1;
     const x1=this.fb.w/2+((s.cx2+(right?s.oR2:s.oL2))-camX+dir*off1*ROAD_W)*s.S2;
@@ -1602,11 +1687,15 @@ function wrapNear(x: number, period: number): number {
 
 function blendInto(dst: FB, src: FB, t: number): void {
   const a = dst.data, b = src.data;
-  const it = 1 - t;
+  // Both layers are opaque. Eight fractional bits keep the red and blue
+  // products in separate 16-bit lanes, even at Plus resolution.
+  const w = Math.round(t * 256), inv = 256 - w;
   for (let i = 0; i < a.length; i++) {
     const p = a[i], q = b[i];
     if (p === q) continue;
-    a[i] = rgbc(colR(p) * it + colR(q) * t, colG(p) * it + colG(q) * t, colB(p) * it + colB(q) * t);
+    const rb = (p & 0xff00ff) * inv + (q & 0xff00ff) * w;
+    const g = (p & 0xff00) * inv + (q & 0xff00) * w;
+    a[i] = 0xff000000 | ((rb >>> 8) & 0xff00ff) | ((g >>> 8) & 0xff00);
   }
 }
 

@@ -6,12 +6,12 @@ import { pathToFileURL } from 'node:url';
 const outfile = resolve('output/fork-loading/game.mjs');
 await build({
   stdin: {
-    contents: "export * from './src/game/track'; export * from './src/game/routes'; export { Race } from './src/game/race';",
+    contents: "export * from './src/game/track'; export * from './src/game/routes'; export { THEMES } from './src/game/themes'; export { Race } from './src/game/race';",
     loader: 'ts', resolveDir: process.cwd(),
   },
   bundle: true, platform: 'node', format: 'esm', outfile,
 });
-const { Track, Race, NEXT, COLS, COAST_PATH, GOAL_A_PATH } = await import(pathToFileURL(outfile));
+const { Track, Race, THEMES, NEXT, COLS, COAST_PATH, GOAL_A_PATH } = await import(pathToFileURL(outfile));
 const routes = [];
 function visit(path) {
   const next = NEXT[path.at(-1)];
@@ -19,6 +19,42 @@ function visit(path) {
   else routes.push(path);
 }
 visit([0]);
+
+// The two exits share the approach and reach their own palette at the join.
+// Check the actual generated sections, including those built incrementally.
+function checkScenery(track, fork) {
+  const { segs } = track;
+  let previous = 0;
+  const planted = new Set();
+  for (let i = fork.start; i < fork.end; i++) {
+    const { forkLand: land, sprites } = segs[i];
+    assert.ok(land.blend >= previous && land.blend - previous < .01);
+    previous = land.blend;
+    if (i <= fork.gate) assert.equal(land.blend, 0);
+    for (const p of sprites) {
+      if (p.br === 1 && p.x > 0 && /^(palm_|umbrella_|surfboards|lifeguard)/.test(p.name) &&
+          THEMES[segs[i].theme].side !== 'land') {
+        assert.ok(p.x < land.shore, 'beach props must stay on the sand');
+      }
+      if (!p.br || p.br * p.x >= -1.7 || p.hit || i < fork.gate + 10) continue;
+      const arm = p.br < 0 ? land.left : land.right;
+      assert.equal(p.y, arm.shelf, 'inner planting rests on the shelf');
+      planted.add(p.br);
+    }
+  }
+  assert.equal(planted.size, 2);
+  assert.equal(previous, 1);
+  const end = segs[fork.end - 1], last = end.forkLand;
+  for (const [arm, node, br] of [[last.left, fork.left, -1], [last.right, fork.right, 1]]) {
+    const th = THEMES[node];
+    assert.equal(arm.asphalt, end.i & 8 ? th.asphaltA : th.asphaltB);
+    assert.equal(arm.shoulder, end.i & 8 ? th.sandA : th.sandB);
+    assert.equal(arm.rumble, end.i & 4 ? th.rumbleA : th.rumbleB);
+    assert.equal(arm.lane, th.lane);
+    assert.equal(arm.crest, 0);
+    if (th.id === 'crystal-lake') assert.equal(last.inlet.br, br);
+  }
+}
 
 // Inspect the build job instead of asserting machine-dependent millisecond limits.
 // A clock that advances by a second per read forces the slowest possible schedule:
@@ -32,6 +68,7 @@ try {
     const track = new Track(path[1] === GOAL_A_PATH[1] ? COAST_PATH : GOAL_A_PATH);
     for (let col = 1; col < COLS; col++) {
       const fork = track.forks[col - 1], start = track.stages[col - 1].startSeg;
+      checkScenery(track, fork);
       const prefix = track.segs[fork.nose], planned = track.path[col];
       const other = planned === fork.left ? fork.right : fork.left;
       // The join is inactive until its weather fade has cleared.
@@ -88,4 +125,4 @@ assert.equal(race.stage, COLS - 1, 'a direct jump completes missing stages after
 t.choose(1, first.right);
 for (let i = 0; i < COLS; i++) t.step();
 assert.deepEqual(t.stages, new Track().stages, 'direct choices and synchronous inspection still work');
-console.log('PASS fork preparation: 16 routes, 20 exits, slow frames, gate isolation and interrupted builds');
+console.log('PASS fork preparation: 16 routes, 20 exits, terrain and planting, slow frames, gate isolation and interrupted builds');
