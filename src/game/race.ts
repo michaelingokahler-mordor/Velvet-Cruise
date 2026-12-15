@@ -401,7 +401,10 @@ export class Race {
 
   /** Test hook: jump to the start of a stage. */
   warp(stage: number, extraSegs = 60): void {
-    const st = this.track.stages[Math.max(0, Math.min(STAGE_COUNT - 1, stage))];
+    const target = Math.max(0, Math.min(STAGE_COUNT - 1, stage));
+    // A test jump can skip the driving updates that would prepare this stage.
+    while (this.track.stages.length <= target) this.track.step();
+    const st = this.track.stages[target];
     this.position = (st.startSeg + extraSegs) * SEG_LEN;
     this.stage = st.index;
     this.timer = Math.max(this.timer, 60);
@@ -693,7 +696,10 @@ export class Race {
     dt = Math.min(dt, 1 / 20);
     if (this.tumbleT < 0) this.roof.update(this.roofWet, dt);
     const track = this.track;
-    track.step(); // after a re-route, the rest of the road is laid a stage per frame
+    const upcoming = this.fork;
+    if (upcoming && !this.forkSide && (this.state === "race" || this.state === "demo")) {
+      track.prepare(upcoming, this.playerZ / SEG_LEN);
+    }
     let ctl = input;
     if (this.state === "demo" || this.state === "goal") ctl = this.ai(dt);
     if (this.state === "countdown") {

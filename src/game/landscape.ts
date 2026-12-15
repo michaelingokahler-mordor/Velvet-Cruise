@@ -86,7 +86,7 @@ const WIDTH:Record<string,number>={house_lit:96,winery:152,windmill:88,shack:96,
 const width=(name:string)=>WIDTH[name]??(/rock/.test(name)?110:/bush|fern|drift/.test(name)?72:96);
 
 /** Applied after all gameplay decoration. Nothing here consumes Track's RNG. */
-export function dressLandscape(segs:Seg[],from:number):void {
+export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
   let first=from;
   while(first<segs.length) {
     const node=segs[first].theme,st=LANDSCAPES[node];
@@ -94,6 +94,7 @@ export function dressLandscape(segs:Seg[],from:number):void {
     if(!st){first=end;continue;}
     for(let i=first;i<end;i++) {
       const s=segs[i];
+      if ((i-first)%96===0) yield;
       s.landscape={left:section(s,first,end,st,false)};
       if(st.both)s.landscape.right=section(s,first,end,st,true);
       // Elevated legacy props are already ignored by the collision system.
@@ -101,9 +102,18 @@ export function dressLandscape(segs:Seg[],from:number):void {
       s.sprites=s.sprites.filter(p=>p.y<=50||p.name==='gate'||p.name==='gate_goal');
       if(node===13)s.sprites=s.sprites.map(p=>p.name==='sea_stack'?{...p,name:'lake_rock',scale:2.1}:p);
     }
+    yield;
     const ground=(i:number,right=false)=>right?segs[i].landscape?.right:segs[i].landscape?.left;
-    const clear=(i:number,radius=16)=>i-radius>first&&i+radius<end&&
-      !segs.slice(i-radius,i+radius+1).some(s=>s.fork>=0||s.gate||s.tunnel);
+    // Site searches can test hundreds of neighbouring windows per plot.
+    // Scan in place instead of allocating a segment array for each attempt.
+    const clear=(i:number,radius=16)=>{
+      if(i-radius<=first||i+radius>=end)return false;
+      for(let j=i-radius;j<=i+radius;j++) {
+        const s=segs[j];
+        if(s.fork>=0||s.gate||s.tunnel)return false;
+      }
+      return true;
+    };
     const add=(i:number,name:string,x:number,scale:number,right=false,flip=false)=>{
       const s=segs[i],g=ground(i,right);if(!g||!clear(i,2))return;
       const minimum=g.points[0].x+650+width(name)*scale*SPR_S*.5;
@@ -148,10 +158,13 @@ export function dressLandscape(segs:Seg[],from:number):void {
       const suitable=(i:number)=>{
         if(!clear(i,span+1))return false;
         const c=ground(i,right)!;
-        return c.cutting<.12&&!segs.slice(i-span,i+span+1).some(s=>{
-          const g=right?s.landscape?.right:s.landscape?.left;
-          return !g||g.plot||(!street&&segs[i].y1+c.points[band].h-s.y1<70);
-        })&&Math.abs(segs[i+(street?10:20)].y1-segs[i-(street?10:20)].y1)<(street?950:420);
+        if(c.cutting>=.12)return false;
+        const height=segs[i].y1+c.points[band].h;
+        for(let j=i-span;j<=i+span;j++) {
+          const g=ground(j,right);
+          if(!g||g.plot||(!street&&height-segs[j].y1<70))return false;
+        }
+        return Math.abs(segs[i+(street?10:20)].y1-segs[i-(street?10:20)].y1)<(street?950:420);
       };
       let m=target;while(m<target+180&&!suitable(m))m++;
       if(m>=target+180||!clear(m,span+1))return;
@@ -172,11 +185,16 @@ export function dressLandscape(segs:Seg[],from:number):void {
       if(names[1])add(m+12,names[1],p.x+w*.24,scale*.7,right);
       if(names[2])add(m-10,names[2],front+w*.17,scale*.7,right);
     };
+    yield;
     const length=end-first;
-    if(node===4)for(let k=0;k<10;k++)for(let house=0;house<3;house++)
-      plot(first+230+k*660+house*87,[house===1?'cove_villa_a':'house_lit','palm_c','bush_a'],false,house===2?3.25:2.3,house===2?3:1);
-    if(node===4)for(let m=first+120,k=0;m<end-250;m+=115,k++)
+    if(node===4)for(let k=0;k<10;k++) {
+      yield;
+      for(let house=0;house<3;house++)plot(first+230+k*660+house*87,[house===1?'cove_villa_a':'house_lit','palm_c','bush_a'],false,house===2?3.25:2.3,house===2?3:1);
+    }
+    if(node===4)for(let m=first+120,k=0;m<end-250;m+=115,k++) {
+      if(k%4===0)yield;
       plot(m,[k%3===0?'cove_villa_a':'house_lit','palm_b','bush_c'],false,k%3===0?4.2:3.5,k%3===0?3:2);
+    }
     if(node===6)for(let k=0;k<5;k++) {
       plot(first+330+k*1200,['winery',k%2?'windmill':'olive','barrels'],k%2===1,2.2);
       // Middle-ground vineyard blocks. Within a parcel rows share one direction;
@@ -187,8 +205,10 @@ export function dressLandscape(segs:Seg[],from:number):void {
         add(base+j,'vines',x,1.65,false);
       }
     }
-    if(node===6)for(let k=0;k<46;k++)plot(first+390+k*140,
-      [k%3===1?'cove_villa_a':'winery','olive','barrels'],k%2===0,3.25,k%3===0?3:2);
+    if(node===6)for(let k=0;k<46;k++) {
+      if(k%4===0)yield;
+      plot(first+390+k*140,[k%3===1?'cove_villa_a':'winery','olive','barrels'],k%2===0,3.25,k%3===0?3:2);
+    }
     if(node===2)for(let k=0;k<5;k++)plot(first+380+k*1200,['shack','palm_c','surfboards'],false,2.15);
     if(node===7)for(let k=0;k<3;k++)plot(first+600+k*2000,['cabin_lit','fern','log'],k%2===1,2);
     if(node===8)for(let k=0;k<2;k++)plot(first+1200+k*3300,['gas_station','cactus','barrels'],k%2===1,2.25);
@@ -201,8 +221,10 @@ export function dressLandscape(segs:Seg[],from:number):void {
     // false fronts on both sides instead of a few isolated roadside houses.
     if(node===12) {
       const finish=segs.slice(first,end).find(s=>s.gate?.kind==='goal')?.i??end-1000;
-      for(let k=0;k<24;k++)for(const right of [false,true])
-        plot(finish-2200+k*95+(right?30:0),[k%2===0?'saloon_lit':'store_lit',k%3===0?'water_tower':'hitch_rail','barrels'],right,3.2,1,true);
+      for(let k=0;k<24;k++) {
+        if(k%2===0)yield;
+        for(const right of [false,true])plot(finish-2200+k*95+(right?30:0),[k%2===0?'saloon_lit':'store_lit',k%3===0?'water_tower':'hitch_rail','barrels'],right,3.2,1,true);
+      }
     }
     if(node===13)for(let k=0;k<4;k++)plot(first+600+k*1700,['cabin_lit','birch','campfire_lit'],false,2.05);
     if(node===14) {
@@ -212,9 +234,12 @@ export function dressLandscape(segs:Seg[],from:number):void {
     }
     // Plots can flatten ground underneath an earlier decorative grove. Re-seat
     // passable scenery after every plot is finished; active hit boxes stay put.
-    for(let i=first;i<end;i++)for(const p of segs[i].sprites)if(p.hit===0&&p.y>=0) {
-      const g=ground(i,p.x>0);
-      if(g)p.y=coveHeight(g,Math.abs(p.x)*ROAD_W);
+    for(let i=first;i<end;i++) {
+      if((i-first)%512===0)yield;
+      for(const p of segs[i].sprites)if(p.hit===0&&p.y>=0) {
+        const g=ground(i,p.x>0);
+        if(g)p.y=coveHeight(g,Math.abs(p.x)*ROAD_W);
+      }
     }
     first=end;
   }

@@ -1,9 +1,8 @@
 // Builds the run as one continuous road through five columns of stages, each
 // with a midpoint checkpoint and an end gate. Where a stage's road forks, the
-// last straight splits into two roads (one per destination) — the chosen
-// destination's road is built ahead, and rebuilt the moment the player picks
-// the other one. Layouts come from fixed seeds per stage, so every player
-// races exactly the same roads (the coast stages keep their original shape).
+// last straight splits into two roads. The planned route is live while the
+// other exit is prepared in small batches on the approach. Fixed seeds per
+// stage keep the layout identical for every player.
 import { SEG_LEN, ROAD_W, SPR_S } from "./config";
 import { THEMES, PROP_INFO, Theme, themeShape } from "./themes";
 import { vnoise, cellRand, slopeForms, leanOf, plotSpan, ZONE, NF, F_L0, F_L1, F_H0, F_H1, F_R0, F_R1 } from "./terrain";
@@ -149,37 +148,40 @@ const COAST_SEED = 0x5c0a57;
 
 let coastSeeds: number[] | null = null;
 
-export class Track {
-  segs: Seg[] = [];
-  stages: StageInfo[] = [];
-  forks: Fork[] = [];
-  /** The stage driven in each column (columns not reached yet hold the planned continuation). */
-  path: number[];
-  startSeg = 6;       // segment the race starts on (camera)
-  goalSeg = 0;
-  startTime = 0;
-  /** Bumped whenever the road ahead is rebuilt. */
-  version = 0;
-  private lastY = 0;
-  private col = 0;
-  private node = 0;
-  private r = new Rng(1);
-  /** Recording run: one random sequence through all stages (the original coast road). */
-  private sequential = false;
-  /** First column not built yet (a re-route builds the next stage at once, the rest a column per frame). */
-  private pendingCol = 0;
+// About 26 seconds of lead time even at full speed. Bound both elapsed work and
+// the number of batches so coarse/clamped browser timers cannot drain the queue.
+const PREPARE_AHEAD = 2400;
+const BUILD_BUDGET_MS = 0.8;
+const MAX_BATCHES = 4;
 
+interface StageJob {
+  col: number;
+  road: Road;
+  steps: Generator<void> | null; // null once ready to switch
+}
+
+export class Track {
+  private road: Road;
+  private job?: StageJob;
+  /** Bumped only when a fully decorated section becomes part of the live road. */
+  version = 0;
+
+  get segs(): Seg[] { return this.road.segs; }
+  get stages(): StageInfo[] { return this.road.stages; }
+  get forks(): Fork[] { return this.road.forks; }
+  get path(): number[] { return this.road.path; }
+  get startSeg(): number { return this.road.startSeg; }
+  get goalSeg(): number { return this.road.goalSeg; }
+  get startTime(): number { return this.road.startTime; }
   get length(): number { return this.segs.length * SEG_LEN; }
 
   constructor(path: number[] = COAST_PATH, record = false) {
-    this.path = DEMO ? COAST_PATH.slice() : completePath(path);
-    this.sequential = record;
-    if (!record && !coastSeeds) coastSeeds = new Track(COAST_PATH, true).recorded;
-    this.build(0);
+    if (!record && !coastSeeds) coastSeeds = new Track(COAST_PATH, true).road.recorded;
+    const planned = DEMO ? COAST_PATH.slice() : completePath(path);
+    this.road = new Road(planned, record);
+    for (const _ of this.road.build(COLS)) { /* initial route is needed synchronously */ }
+    if (!record) this.version++;
   }
-
-  /** rng state at the start of each coast stage in the original single-sequence layout. */
-  private recorded: number[] = [];
 
   seg(z: number): Seg {
     let i = Math.floor(z / SEG_LEN);
@@ -199,20 +201,106 @@ export class Track {
     return f ? f.end : this.stages[c - 1].endSeg + 1;
   }
 
-  /** The fork at the end of column col-1 was taken toward `node`: rebuild the road from there on
-   *  (the next stage right away, later ones through `step`). */
-  choose(col: number, node: number): void {
-    if (DEMO) return;
-    while (this.pendingCol < COLS) this.step();
-    if (col <= 0 || col >= COLS || this.path[col] === node) return;
-    if (!(NEXT[this.path[col - 1]] ?? []).includes(node)) return;
-    this.path = completePath([...this.path.slice(0, col), node]);
-    this.build(col, true);
+  private begin(col: number, path: number[]): StageJob {
+    const road = new Road(path);
+    road.copyPrefix(this.road, col);
+    return { col, road, steps: road.build(col + 1) };
   }
 
-  /** Build the next missing stage, if any (call once per frame). */
+  private activate(job: StageJob): void {
+    // The entrance bonus depends on the new checkpoint. Leave it untouched
+    // during speculation, even if the player changes sides at the last moment.
+    job.road.joinGate(job.col - 1);
+    this.road = job.road;
+    this.job = undefined;
+    this.version++;
+  }
+
+  /** One short slice per driving update. Keep construction out of the previous
+   * split and its 230-segment weather fade. Restore any missing planned stages
+   * first, then hold just the other exit until the decision. */
+  prepare(fork: Fork, playerSeg: number): void {
+    if (DEMO || this.forks[fork.col] !== fork) return;
+    if (playerSeg < this.stages[fork.col].startSeg + 300) return;
+    const next = this.stages.length;
+    const col = fork.col + 1;
+    if (next === COLS && fork.nose - playerSeg > PREPARE_AHEAD) return;
+    if (this.job?.col === col && !this.job.steps) return;
+
+    const deadline = performance.now() + BUILD_BUDGET_MS;
+    if (next < COLS) {
+      this.job ??= this.begin(next, this.path);
+    } else if (this.job?.col !== col) {
+      const other = this.path[col] === fork.left ? fork.right : fork.left;
+      this.job = this.begin(col, completePath([...this.path.slice(0, col), other]));
+    }
+    const job = this.job;
+    if (!job?.steps) return;
+    for (let i = 0; i < MAX_BATCHES; i++) {
+      if (job.steps.next().done) {
+        job.steps = null;
+        if (job.col === next) this.activate(job);
+        break;
+      }
+      if (performance.now() >= deadline) break;
+    }
+  }
+
+  /** Synchronous fallback for a jump directly to a fork or a headless caller. */
+  private finish(job: StageJob): void {
+    if (job.steps) for (const _ of job.steps) { /* resume, never restart */ }
+    this.activate(job);
+  }
+
+  choose(col: number, node: number): void {
+    if (DEMO || col <= 0 || col >= COLS || !NEXT[this.path[col - 1]]?.includes(node)) return;
+    while (this.stages.length < col) this.step();
+    if (this.path[col] === node && this.stages.length > col) {
+      if (this.job?.col === col) this.job = undefined;
+      return;
+    }
+    const job = this.job;
+    if (job?.col === col && job.road.path[col] === node) {
+      this.finish(job);
+    } else {
+      const path = this.path[col] === node ? this.path : completePath([...this.path.slice(0, col), node]);
+      this.finish(this.begin(col, path));
+    }
+  }
+
+  /** Explicit synchronous advance for tools that inspect a route without driving. */
   step(): void {
-    if (this.pendingCol < COLS) this.extend(this.pendingCol + 1);
+    const col = this.stages.length;
+    if (col < COLS) this.finish(this.job ?? this.begin(col, this.path));
+  }
+}
+
+/** A complete road or a private work-in-progress. The prefix is shared read-only
+ * until activation. All random streams and decoration scratch belong to this road. */
+class Road {
+  segs: Seg[] = [];
+  stages: StageInfo[] = [];
+  forks: Fork[] = [];
+  startSeg = 6;
+  goalSeg = 0;
+  startTime = 0;
+  private lastY = 0;
+  private col = 0;
+  private node = 0;
+  private r = new Rng(1);
+  /** RNG state at the start of each original coast stage. */
+  recorded: number[] = [];
+
+  constructor(readonly path: number[], private sequential = false) {}
+
+  copyPrefix(source: Road, col: number): void {
+    const from = source.stages[col]?.startSeg ?? source.segs.length;
+    this.segs = source.segs.slice(0, from);
+    this.stages = source.stages.slice(0, col);
+    this.forks = source.forks.slice(0, col);
+    this.lastY = this.segs[from - 1].y2;
+    this.startTime = source.startTime;
+    this.goalSeg = source.goalSeg;
   }
 
   private add(curve: number, y: number): void {
@@ -238,12 +326,13 @@ export class Track {
   }
 
   /** Add road sections until the stage reaches roughly `len` segments (ends on a long straight). */
-  private stagePieces(len: number, shape: { twist: number; hills: number; straights: number }): void {
+  private *stagePieces(len: number, shape: { twist: number; hills: number; straights: number }): Generator<void> {
     const r = () => this.r.next();
     const difficulty = shape.twist;
     const target = this.segs.length + len;
     let heading = 0; // keeps the coast on the right: curves are balanced
     while (this.segs.length < target - 200) {
+      yield;
       const left = target - this.segs.length;
       const k = r();
       const hill = () => {
@@ -294,7 +383,7 @@ export class Track {
     return (0x9e3779b9 ^ Math.imul(node + 1, 0x85ebca6b) ^ Math.imul(col + 7, 0xc2b2ae35)) >>> 0;
   }
 
-  private buildStage(c: number): void {
+  private *buildStage(c: number): Generator<void> {
     const node = this.path[c];
     this.node = node;
     this.col = c;
@@ -303,10 +392,10 @@ export class Track {
     const startSeg = this.segs.length;
     if (c === 0) this.road(20, 120, 20, 0, 0);
     const shape = themeShape(THEMES[node], c);
-    this.stagePieces(LENGTHS[c] / 2 - (c === 0 ? 160 : 0), shape);
+    yield* this.stagePieces(LENGTHS[c] / 2 - (c === 0 ? 160 : 0), shape);
     const midSeg = this.segs.length;
     this.road(30, 60, 30, 0, 0);
-    this.stagePieces(LENGTHS[c] / 2 - 120, shape);
+    yield* this.stagePieces(LENGTHS[c] / 2 - 120, shape);
     const timedEndSeg = this.segs.length;
     let extension: StageInfo['extension'];
     // The recording pass only discovers the old coast RNG states. Added road
@@ -355,7 +444,7 @@ export class Track {
       // Keep the next stage's original entrance (including its tiny easing
       // remainder), so stages without an authored profile stay unchanged.
       const exitY = this.lastY;
-      applyStageElevation(this.segs, this.stages[c]);
+      yield* applyStageElevation(this.segs, this.stages[c]);
       const finishY = this.segs[endSeg - 1].y2, transition = this.segs.length - endSeg;
       for (let k = 0; k < transition; k++) {
         this.segs[endSeg + k].y1 = easeInOut(finishY, exitY, k / transition);
@@ -365,35 +454,16 @@ export class Track {
     }
   }
 
-  private build(fromCol: number, lazy = false): void {
-    if (fromCol === 0) {
-      this.segs = [];
-      this.stages = [];
-      this.forks = [];
-      this.lastY = 0;
-      this.col = 0;
+  *build(upto: number): Generator<void> {
+    const c0 = this.stages.length;
+    if (c0 === 0) {
       this.node = this.path[0];
       if (this.sequential) this.r = new Rng(COAST_SEED);
       for (let n = 0; n < 40; n++) this.add(0, 0);
-    } else {
-      const from = this.stages[fromCol].startSeg;
-      this.segs.length = from;
-      this.stages.length = fromCol;
-      this.forks.length = Math.min(this.forks.length, fromCol);
-      this.lastY = this.segs[from - 1].y2;
     }
-    this.pendingCol = fromCol;
-    this.extend(lazy ? fromCol + 1 : COLS);
-  }
-
-  /** Build columns up to (not including) `upto`; the victory road once every column exists. */
-  private extend(upto: number): void {
-    const c0 = this.pendingCol;
-    const c1 = Math.min(Math.max(upto, c0), COLS);
     const firstSeg = this.segs.length;
-    for (let c = c0; c < c1; c++) this.buildStage(c);
-    this.pendingCol = c1;
-    const done = c1 >= COLS;
+    for (let c = c0; c < upto; c++) yield* this.buildStage(c);
+    const done = upto === COLS;
     if (done) {
       this.col = COLS - 1;
       this.node = this.path[COLS - 1];
@@ -415,26 +485,21 @@ export class Track {
       segs[START_GATE].gate = { kind: "start", stage: 0, bonus: 0, label: "gate.start" };
       segs[this.startSeg + 7].chequer = true;
     }
-    for (let c = Math.max(0, c0 - 1); c < c1; c++) {
+    for (let c = c0; c < upto; c++) {
       const a = st[c];
-      if (c >= c0) {
-        const toEnd = a.timedEndSeg - a.midSeg;
-        segs[a.midSeg].gate = { kind: "check", stage: c, bonus: Math.round(toEnd / (VMAX_SEG * F_TIME[c])), label: "gate.checkpoint" };
-      }
+      const toEnd = a.timedEndSeg - a.midSeg;
+      segs[a.midSeg].gate = { kind: "check", stage: c, bonus: Math.round(toEnd / (VMAX_SEG * F_TIME[c])), label: "gate.checkpoint" };
       if (c === COLS - 1) {
         segs[a.endSeg].gate = { kind: "goal", stage: c, bonus: 0, label: "gate.goal" };
         segs[a.endSeg].chequer = true;
-      } else if (c + 1 < c1) {
-        const toMid = st[c + 1].midSeg - a.endSeg;
-        segs[a.endSeg].gate = { kind: "stage", stage: c, bonus: Math.round(toMid / (VMAX_SEG * F_TIME[c + 1])), label: "gate.checkpoint" };
-      }
+      } else if (c + 1 < upto) this.setStageGate(c);
     }
     if (done) this.goalSeg = st[COLS - 1].endSeg;
-    else if (!this.goalSeg) this.goalSeg = segs.length + 99999;
-    this.decorate(firstSeg, c0 === 0);
-    dressCove(segs, c0 === 0 ? 0 : firstSeg);
-    dressBluffs(segs, firstSeg);
-    dressLandscape(segs, firstSeg);
+    yield;
+    yield* this.decorate(firstSeg, c0 === 0);
+    if (c0 === 0) dressCove(segs, 0);
+    yield* dressBluffs(segs, firstSeg);
+    yield* dressLandscape(segs, firstSeg);
     for(const fork of this.forks) {
       if(!fork)continue;
       let i=fork.start-125;
@@ -447,9 +512,17 @@ export class Track {
       // Empty segments share EMPTY; never append cosmetic signs to that array.
       s.sprites=[...s.sprites,{name:'fork_sign',x:-x/ROAD_W,y,scale:3.2,flip:false,hit:0,destinations:[fork.left,fork.right]}];
     }
-    // the previous stage's end gate was waiting for this stage: dress it now (unless it already is)
-    if (c0 > 0) this.dressGate(segs[st[c0 - 1].endSeg], firstSeg);
-    this.version++;
+  }
+
+  private setStageGate(c: number): void {
+    const end = this.stages[c].endSeg;
+    const toMid = this.stages[c + 1].midSeg - end;
+    this.segs[end].gate = { kind: "stage", stage: c, bonus: Math.round(toMid / (VMAX_SEG * F_TIME[c + 1])), label: "gate.checkpoint" };
+  }
+
+  joinGate(c: number): void {
+    this.setStageGate(c);
+    this.dressGate(this.segs[this.stages[c].endSeg]);
   }
 
   private put(seg: Seg, s: SprInst): void {
@@ -562,7 +635,7 @@ export class Track {
         for (let q = p0; q <= p1; q++) { segs[q].plotF = hp; segs[q].plotI0 = p0; segs[q].plotI1 = p1; }
         // a footpath winds up to the terrace's wall from the foot of the slope
         const Lh = leanOf(th.wall, th.terrain), qf = plotSpan(hp, segs[p0].wallH, Lh, 1).q;
-        for (let q = p0 - 40; q < p0; q++) {
+        for (let q = Math.max(from, p0 - 40); q < p0; q++) {
           const t = segs[q];
           if (!t || t.plotF > 0 || t.fork >= 0 || t.gate || t.tunnel || t.theme !== m.theme || t.wallH < 3000) continue;
           t.pathT = (q - (p0 - 40) + 1) / 40; t.pathQ = qf;
@@ -664,7 +737,7 @@ export class Track {
   private side(s: Seg, x: number): number | undefined { return s.fork >= 0 ? (x < 0 ? -1 : 1) : undefined; }
 
   /** Walls, rails, beaches and scenery for every segment from `from` on. */
-  private decorate(from: number, startLine: boolean): void {
+  private *decorate(from: number, startLine: boolean): Generator<void> {
     const segs = this.segs;
     const n = segs.length;
     let r = () => 0.5;
@@ -681,6 +754,7 @@ export class Track {
     for (let i = from; i < n; i++) {
       const s = segs[i];
       const th = THEMES[s.theme];
+      if ((i - from) % 256 === 0) yield;
       s.sprites = EMPTY;
       s.bL = s.bR = 0;
       const wallPhase = 0.004 * i + (0.002 / 0.0013) * (1 - Math.cos(i * 0.0013));
@@ -712,6 +786,7 @@ export class Track {
       }
     }
     // city towers (with alleys between them) on both sides, then tunnels through them
+    yield;
     this.cityBlocks(from, n, false);
     this.cityBlocks(from, n, true);
     for (let i = from; i < n; i++) {
@@ -738,11 +813,13 @@ export class Track {
     }
 
     // --- scenery ---
+    yield;
     this.planPlots(from, n);
     const roadEdge = 1.18;
     for (let i = Math.max(10, from); i < n; i++) {
       const s = segs[i];
       const th = THEMES[s.theme];
+      if ((i - from) % 128 === 0) yield;
       reseed(i);
       if (s.tunnel) continue; // nothing but walls and lights in a tunnel
       // land side, between the road and the wall
@@ -839,6 +916,7 @@ export class Track {
       // overhead sign gantries on highways (neon arches downtown)
       if (th.gantry && i % th.gantry === th.gantry >> 1 && s.fork < 0 && !s.gate && !this.nearTunnel(i, 16)) this.overhead(s, th.gantryName ?? "gantry");
     }
+    yield;
     this.icePatches(from, n);
     // curve warning chevrons before sharper bends
     for (let i = Math.max(200, from); i < n - 200; i++) {
@@ -852,6 +930,7 @@ export class Track {
         }
       }
     }
+    yield;
     // a tunnel mouth is solid building either side of the opening
     for (let i = Math.max(1, from); i < n; i++) {
       if (!segs[i].tunnel || segs[i - 1].tunnel) continue;
@@ -886,7 +965,7 @@ export class Track {
         this.prop(segs[sg - 13 + k * 2], "crowd", 1.45 + (k % 2) * 0.35, 0, true);
       }
     }
-    for (let i = Math.max(0, from - 4); i < n; i++) if (segs[i].gate) this.dressGate(segs[i], from);
+    for (let i = from; i < n; i++) if (segs[i].gate) this.dressGate(segs[i]);
   }
 
   private nearTunnel(i: number, d: number): boolean {
@@ -925,7 +1004,7 @@ export class Track {
   }
 
   /** Banner(s) over a gate, a little crowd, and no clutter right around it. */
-  private dressGate(seg: Seg, _from: number): void {
+  private dressGate(seg: Seg): void {
     if (!seg.gate || seg.sprites.some((p) => OVERHEAD_GATES.has(p.name))) return;
     const segs = this.segs;
     for (let j = -3; j <= 3; j++) {
