@@ -11,6 +11,7 @@ import { TUN_H, TUN_W, PORTAL_W, PORTAL_H } from "./track";
 import type { Race, Car } from "./race";
 import type { CovePoint } from "./cove";
 import { smooth, type ForkArm } from './fork-scenery';
+import { headlands, bayFront } from './coast-backdrop';
 import { LANDSCAPES } from './landscape';
 import { navigationArt } from './navigation-art';
 import { ScaledSurface, type DrawSurface } from '../core/draw-surface';
@@ -130,33 +131,22 @@ export class Renderer {
     if (th.id === 'coral-bluffs') this.bluffsBackdrop(new ScaledSurface(fb,this.scale), farOff);
     else {
       const far = this.bank.get(th.far);
-      if (far) new ScaledSurface(fb,this.scale).layer(far,farOff,HORIZON-far.h/(far.density??1),false);
+      const layer=new ScaledSurface(fb,this.scale);
+      if (far) layer.layer(far,farOff,HORIZON-far.h/(far.density??1),false);
+      if (th.id==='twilight-bay' && this.race) {
+        const stage=this.race.track.stages[4];
+        if(stage) {
+          const progress=(this.race.position/SEG_LEN-stage.startSeg)/(stage.timedEndSeg-stage.startSeg);
+          bayFront(layer,farOff,smooth((progress-.54)/.41));
+        }
+      }
     }
   }
 
   /** Separate, hazed sandstone headlands with sky and sea between them.
    * Draw into the supplied buffer so stage cross-fades use the same scenery. */
   private bluffsBackdrop(fb: DrawSurface, offset: number): void {
-    const period=640, shift=((offset%period)+period)%period;
-    const massive=(x:number,w:number,h:number,back:boolean) => {
-      const y=HORIZON, body=rgb(back?0xc1aaa0:0xb49a87), shade=rgb(back?0xb4a1a0:0xa08b80), lit=rgb(back?0xd1b8a7:0xcab091);
-      fb.poly([x,y,x+w*.06,y-h*.18,x+w*.1,y-h*.2,x+w*.16,y-h*.44,x+w*.22,y-h*.46,x+w*.26,y-h*.82,x+w*.29,y-h*.93,x+w*.34,y-h*.93,x+w*.36,y-h,x+w*.43,y-h,x+w*.46,y-h*.96,x+w*.5,y-h*.96,x+w*.57,y-h*.79,x+w*.64,y-h*.76,x+w*.67,y-h*.7,x+w*.74,y-h*.7,x+w*.78,y-h*.54,x+w*.84,y-h*.5,x+w*.88,y-h*.23,x+w*.92,y-h*.2,x+w,y],body);
-      fb.poly([x+w*.2,y-h*.43,x+w*.29,y-h*.93,x+w*.36,y-h*.95,x+w*.31,y-h*.3,x+w*.58,y,x+w*.13,y],shade);
-      fb.poly([x+w*.36,y-h*.95,x+w*.5,y-h,x+w*.62,y-h*.76,x+w*.74,y-h*.7,x+w*.67,y-h*.65,x+w*.48,y-h*.88],lit);
-      fb.poly([x+w*.62,y-h*.76,x+w*.67,y-h*.65,x+w*.6,y-h*.2,x+w*.83,y,x+w*.54,y],shade);
-      // Broken strata and vertical erosion, large enough to read at one pixel.
-      fb.poly([x+w*.22,y-h*.44,x+w*.49,y-h*.46,x+w*.55,y-h*.38,x+w*.25,y-h*.37],lit);
-      fb.poly([x+w*.46,y-h*.94,x+w*.5,y-h*.94,x+w*.48,y-h*.62,x+w*.44,y-h*.48],shade);
-      fb.poly([x+w*.68,y-h*.57,x+w*.78,y-h*.51,x+w*.82,y-h*.38,x+w*.69,y-h*.44],lit);
-      fb.poly([x+w*.34,y-h*.18,x+w*.58,y-h*.22,x+w*.63,y-h*.12,x+w*.39,y-h*.1],mix(body,lit,.35));
-    };
-    for(let repeat=-1;repeat<=1;repeat++) {
-      const x=repeat*period-shift;
-      massive(x+25,170,25,true);
-      massive(x+290,125,18,true);
-      massive(x-40,210,31,false);
-      massive(x+465,125,21,false);
-    }
+    headlands(fb,offset);
   }
 
   /**
@@ -320,6 +310,9 @@ export class Renderer {
 
   private sprite(inst: SprInst, s: Seg, camX: number, camY: number, tint: number[], fogT: number, haze: Col, gateLabel?: string): void {
     if (inst.name === "portal") return; // the tunnel mouth's solid sides (drawn as the building face)
+    const facade=inst.hit>0 && inst.x<0 && (inst.name==='house_lit'||inst.name==='shack')
+      ? s.landscape?.verge?.facade : undefined;
+    const art=facade??inst.name;
     let spr: Spr | undefined;
     let semantic=false;
     if(inst.destinations)spr=this.forkSign(...inst.destinations);
@@ -327,7 +320,7 @@ export class Renderer {
     else if (inst.name === "fork_sign" && s.fork >= 0 && this.race) {
       const f = this.race.track.forks[s.fork];
       spr = f ? this.forkSign(f.left, f.right) : this.bank.get(inst.name);
-    } else spr = this.bank.get(inst.name);
+    } else spr = this.bank.get(art);
     if(spr) {
       const sCurve=(inst.name==='sign_left'&&s.curve>.2)||(inst.name==='sign_right'&&s.curve<-.2);
       const kind=inst.name==='hwy_sign'?(s.i%400<65?'route':'reflector'):inst.name==='gantry'?'lanes':sCurve?(inst.name==='sign_left'?'s-left':'s-right'):undefined;
@@ -353,19 +346,27 @@ export class Renderer {
     if (inst.y > 0 && dw < 5) return;
     if (dw < 10 && inst.name.startsWith("cove_tuft")) return;   // grass groups are details: they vanish before they turn into specks
     // a soft contact shadow ties vegetation, rocks and houses to the ground (the sun is ahead-right, so it falls left)
-    if (dw > 7 && SHADOWED.test(inst.name) && !inst.name.startsWith("cove_village")) {
+    if(s.theme===2 && dw>9 && (inst.name.startsWith('palm')||art.startsWith('shack')||art==='house')) {
+      // Low sunset: a tapered, offset shadow beyond the compact contact patch.
+      const palm=inst.name.startsWith('palm'), w=dw*(palm ? .32 : .84);
+      const h=Math.max(1,Math.round(dw*(palm ? .055 : .085)));
+      const a=.27*(1-fogT);
+      this.fb.rectA(x-w*.79,y-1,w*1.16,h,SHADOW_COL,a);
+      this.fb.rectA(x-w*.98,y+h-1,w*.86,Math.max(1,h*.52),SHADOW_COL,a*.78);
+      if(palm)this.fb.rectA(x-w*1.32,y+h-1,w*.61,1,SHADOW_COL,a*.71);
+    } else if (dw > 7 && SHADOWED.test(inst.name) && !inst.name.startsWith("cove_village")) {
       const sw = dw * (inst.name.startsWith("palm") ? 0.34 : 0.66), sh = Math.max(1, Math.round(dw * 0.05));
       this.fb.rectA(x - sw * 0.62, y - sh + 1, sw, sh, SHADOW_COL, 0.3 * (1 - fogT));
       if (sh > 1) this.fb.rectA(x - sw * 0.45, y - sh, sw * 0.7, 1, SHADOW_COL, 0.2 * (1 - fogT));
     }
     // beach shacks and lifeguard towers stand on a boardwalk deck that overlaps their base (houses already carry their own plinth)
-    if (dw > 12 && DECKED.test(inst.name)) {
+    if (dw > 12 && DECKED.test(art)) {
       const dh = Math.max(2, Math.round(dw * 0.06)), x0 = x - dw * 0.56, ww = dw * 1.12;
       this.fb.rectA(x0 - 1, y, ww + 3, Math.max(1, dh * 0.5), SHADOW_COL, 0.28 * (1 - fogT));
       this.fb.rect(x0, y - dh, ww, dh, mix(DECK_FRONT, haze, fogT));
       this.fb.rect(x0, y - dh, ww, Math.max(1, dh * 0.45), mix(DECK_TOP, haze, fogT));
     }
-    if (this.night > 0.3 && dw > 3 && inst.name.endsWith("_lit")&&!lamp) this.lightPool(inst.name, x, y, dw, s.S1, fogT);
+    if (this.night > 0.3 && dw > 3 && art.endsWith("_lit")&&!lamp&&!facade) this.lightPool(art, x, y, dw, s.S1, fogT);
     // small on screen: draw the half-size copy (twice if smaller still) so thin detail keeps its tone
     let sp = spr, sc = scale;
     while (sp.mip && sc < 0.6) { sp = sp.mip; sc *= 2; }
@@ -384,6 +385,10 @@ export class Renderer {
     else if (/crystal/.test(name)) { col = CRYSTAL_GLOW; rw = dw * 1.0; a = 0.2; }
     else if (/neon|signal|billboard/.test(name)) return;
     else { col = LAMP_GLOW; rw = dw * 0.7; a = 0.13; }                       // cabins, tents, houses: a spill from the doorway
+    if(name.startsWith('cove_villa_')) {
+      x+=dw*(name==='cove_villa_tower_lit' ? .24 : .10);
+      rw=dw*.44;
+    }
     const k = a * this.night * (1 - fogT);
     if (rw < 3 || k < 0.02) return;
     for (let i = 0; i < 3; i++) {
@@ -957,6 +962,11 @@ export class Renderer {
     // (in front of the tunnel, behind this segment's own towers)
     if (n.tunnel && !s.tunnel && n !== s) this.portal(s, n, th, fogT, haze, camX, camY);
     if (s.tunnel) { this.tunnelBox(s, th, fogT, haze, camX, camY); return; }
+    const bands=front && !split && s.landscape?.verge?.bands;
+    if(bands)for(const b of bands) {
+      fb.trap(Y2,xL2-W2*b.farOuter,xL2-W2*b.farInner,
+        Y1,xL1-W1*b.outer,xL1-W1*b.inner,f(b.color));
+    }
     this.groundLights(s);
     // sea-side guardrail (beside the right road)
     if (!land && s.rail && n.rail) this.rail(s, s.oR1 + ROAD_W * RAIL_X, s.oR2 + ROAD_W * RAIL_X, th, fogT, haze, camX, camY);
@@ -1408,11 +1418,20 @@ export class Renderer {
           const faceA=Math.min(1,spurA*2), faceB=Math.min(1,spurB*2);
           band(0,.04*faceA,.88*faceA,.04*faceB,.88*faceB,st.rock[1]);
           const cell=Math.floor(s.i/58), u=s.i-cell*58;
-          const swell=(t:number)=>Math.max(0,Math.min(1,(1-Math.abs(t-29)/27)*1.4));
+          // Some cuts end in a deep cleft, others in a broad tilted shelf.
+          const cleft=cellRand(cell,545)>.45, peak=cleft?36:20;
+          const swell=(t:number)=>Math.max(0,Math.min(1,
+            Math.min(t/peak,(58-t)/(58-peak))*(cleft?1.18:1.75)));
           const wa=swell(u), wb=swell(u+1), center=.4+cellRand(cell,530)*.2;
           const chipA=(vnoise(s.i/3,548)-.5)*.1, chipB=(vnoise((s.i+1)/3,548)-.5)*.1;
           band(0,(center-wa*(.3+chipA))*faceA,(center+wa*(.25+chipA))*faceA,(center-wb*(.3+chipB))*faceB,(center+wb*(.25+chipB))*faceB,st.rock[2]);
           band(0,(center+wa*(.14+chipA))*faceA,(center+wa*(.22+chipA))*faceA,(center+wb*(.14+chipB))*faceB,(center+wb*(.22+chipB))*faceB,mix(st.rock[2],st.rock[3],.3));
+          if(cleft && (u>=25 && u<=36)) {
+            const cut=(t:number)=>Math.max(0,1-Math.abs(t-31)/6);
+            const base=(t:number)=>.22+(t-25)*.025;
+            band(0,base(u)*faceA,(base(u)+cut(u)*.41)*faceA,
+              base(u+1)*faceB,(base(u+1)+cut(u+1)*.41)*faceB,mix(st.rock[0],st.rock[1],.58));
+          }
           const seam=(t:number)=>Math.max(0,1-Math.abs(t-12)/9)*.12;
           band(0,.17*faceA,(.17+seam(u))*faceA,.17*faceB,(.17+seam(u+1))*faceB,mix(st.rock[0],st.rock[1],.4));
           const height=Math.max(a.points[1].h*s.S1,b.points[1].h*s.S2);

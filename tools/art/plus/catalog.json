@@ -420,6 +420,20 @@
       "category": "scenery",
       "emissive": true
     },
+    "cove_villa_loggia_lit": {
+      "file": "cove_villa_loggia_lit.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": true
+    },
+    "cove_villa_tower_lit": {
+      "file": "cove_villa_tower_lit.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": true
+    },
     "house": {
       "file": "house.png",
       "density": 2,
@@ -583,6 +597,20 @@
     },
     "shack": {
       "file": "shack.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
+    "shack_lagoon": {
+      "file": "shack_lagoon.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
+    "shack_veranda": {
+      "file": "shack_veranda.png",
       "density": 2,
       "anchor": "bottom-center",
       "category": "scenery",
@@ -4727,6 +4755,13 @@
     },
     "cove_tuft_b": {
       "file": "cove_tuft_b.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
+    "beach_rail": {
+      "file": "beach_rail.png",
       "density": 2,
       "anchor": "bottom-center",
       "category": "scenery",

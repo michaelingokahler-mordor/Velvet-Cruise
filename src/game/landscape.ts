@@ -1,6 +1,7 @@
 // Cosmetic scenery, independent of road generation and its random stream.
 // Sections are closed volumes; all added objects follow the same ground mesh.
 import { rgb, type Col } from '../core/fb';
+import { dressVerge, type CoastVerge } from './coast-verge';
 import { ROAD_W, SPR_S } from './config';
 import { coveHeight, type CoveSection, type CovePlot } from './cove';
 import { cellRand, vnoise } from './terrain';
@@ -42,7 +43,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
 export interface LandSection extends CoveSection { cutting:number; plotBand?:number }
-export interface Landscape { left:LandSection; right?:LandSection }
+export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
 
@@ -77,7 +78,7 @@ function section(s:Seg,first:number,end:number,st:LandscapeStyle,right:boolean):
 
 // Widths matter to placement even for passable decoration. Values are atlas
 // pixel widths, deliberately rounded up for overhanging crowns and verandas.
-const WIDTH:Record<string,number>={house_lit:96,winery:152,windmill:88,shack:96,lifeguard:80,
+const WIDTH:Record<string,number>={house_lit:96,winery:152,windmill:88,shack:104,shack_lagoon:104,shack_veranda:104,lifeguard:80,
   saloon_lit:104,store_lit:100,observatory_lit:100,radio_dish:64,antenna_lit:48,
   cabin_lit:104,cabin_snow_lit:104,gas_station:160,water_tower:64,wagon:88,
   barrel:40,barrels:52,campfire_lit:48,rowboat:88,telescope:64,
@@ -187,13 +188,14 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     };
     yield;
     const length=end-first;
-    if(node===4)for(let k=0;k<10;k++) {
+    // Each bay neighbourhood has a lighted terrace and a darker upper
+    // house. Leave the headlands between neighbourhoods free of lit plots.
+    if(node===4)for(let k=0,base=first+155;base<end-370;k++,base+=510) {
       yield;
-      for(let house=0;house<3;house++)plot(first+230+k*660+house*87,[house===1?'cove_villa_a':'house_lit','palm_c','bush_a'],false,house===2?3.25:2.3,house===2?3:1);
-    }
-    if(node===4)for(let m=first+120,k=0;m<end-250;m+=115,k++) {
-      if(k%4===0)yield;
-      plot(m,[k%3===0?'cove_villa_a':'house_lit','palm_b','bush_c'],false,k%3===0?4.2:3.5,k%3===0?3:2);
+      const front=k%2?'cove_villa_tower_lit':'cove_villa_loggia_lit';
+      plot(base,[front,'palm_c','bush_a'],false,2.7,1);
+      plot(base+64,['cove_villa_a','palm_b'],false,4.2,3);
+      plot(base+135,[k%2?'house_lit':'cove_villa_tower_lit','bush_c'],false,3.55,2);
     }
     if(node===6)for(let k=0;k<5;k++) {
       plot(first+330+k*1200,['winery',k%2?'windmill':'olive','barrels'],k%2===1,2.2);
@@ -209,7 +211,11 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(k%4===0)yield;
       plot(first+390+k*140,[k%3===1?'cove_villa_a':'winery','olive','barrels'],k%2===0,3.25,k%3===0?3:2);
     }
-    if(node===2)for(let k=0;k<5;k++)plot(first+380+k*1200,['shack','palm_c','surfboards'],false,2.15);
+    if(node===2)for(let k=0;k<7;k++) {
+      yield;
+      plot(first+380+k*980,[k%2?'shack_lagoon':'shack_veranda','palm_c','surfboards'],false,2.45,1,true);
+    }
+    if(node===2||node===4)yield* dressVerge(segs,first,end);
     if(node===7)for(let k=0;k<3;k++)plot(first+600+k*2000,['cabin_lit','fern','log'],k%2===1,2);
     if(node===8)for(let k=0;k<2;k++)plot(first+1200+k*3300,['gas_station','cactus','barrels'],k%2===1,2.25);
     if(node===11)for(let k=0;k<3;k++)plot(first+700+k*2100,['cabin_snow_lit','snow_drift','snowman'],k%2===1,2);
