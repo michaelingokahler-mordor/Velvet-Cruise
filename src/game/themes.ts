@@ -363,7 +363,7 @@ export const THEMES: Theme[] = [
     // 11: a snowy mountain pass in the late-afternoon cold
     id: "snowcap-pass", nameKey: "stage.12", sky: "sky_s12", far: "far_s12",
     skyGrad: [c(0x2a3a78), c(0x4a5ca0), c(0x8a8cc0), c(0xd8a0b0), c(0xf0b890)],
-    haze: c(0xc8cce0), seaH: c(0xb8c0d8), seaN: c(0x8a94b0), seaA: c(0x8a94b0), seaB: c(0x8a94b0), foam: c(0xffffff),
+    haze: c(0xa6bde3), seaH: c(0xb8c0d8), seaN: c(0x8a94b0), seaA: c(0x8a94b0), seaB: c(0x8a94b0), foam: c(0xffffff),
     glitter: c(0xffffff), glitter2: c(0xe0e8ff), sunX: 218, sunGlow: 0,
     asphaltA: c(0x5a5a6c), asphaltB: c(0x56566a), lane: c(0xf4f4f8), rumbleA: c(0xc83038), rumbleB: c(0xf0f0f8),
     sandA: c(0xdce4f0), sandB: c(0xd2dbea), groundA: c(0xeef2fa), groundB: c(0xe4eaf4),

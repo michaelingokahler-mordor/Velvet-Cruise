@@ -10,6 +10,7 @@ import type { Fork, Seg } from './track';
 
 export interface ForkArm {
   ground: Col;
+  snow?: number;
   shoulder: Col;
   rumble: Col;
   asphalt: Col;
@@ -47,12 +48,16 @@ function ground(node: number, stripe: number): Col {
 function arm(s: Seg, node: number, t: number, rise: number): ForkArm {
   const src = THEMES[s.theme], dst = THEMES[node];
   const stripe = (s.i >> 3) & 1, alt = (s.i >> 2) & 1;
-  const soil = mix(ground(s.theme, stripe), ground(node, stripe), t);
+  const snow=s.theme===11 ? 1-t : node===11 ? t : undefined;
+  // A belt of exposed stone separates the snow line from the valley below.
+  const rock=snow===undefined?0:4*snow*(1-snow);
+  const base=mix(ground(s.theme, stripe),ground(node,stripe),t);
+  const soil=rock?mix(base,rgb(0x93929a),rock*.62):base;
   const seed = 1200 + node * 3;
   const swell = vnoise(s.i / 38, seed);
   const ridge = (1 - t) * (LANDSCAPES[s.theme]?.ridge ?? 2500) + t * (LANDSCAPES[node]?.ridge ?? 2500);
   return {
-    ground: soil,
+    ground: soil, snow,
     shoulder: stripe ? mix(src.sandA, dst.sandA, t) : mix(src.sandB, dst.sandB, t),
     rumble: alt ? mix(src.rumbleA, dst.rumbleA, t) : mix(src.rumbleB, dst.rumbleB, t),
     asphalt: stripe ? mix(src.asphaltA, dst.asphaltA, t) : mix(src.asphaltB, dst.asphaltB, t),
@@ -62,7 +67,7 @@ function arm(s: Seg, node: number, t: number, rise: number): ForkArm {
     ridge: 3.9 + vnoise(s.i / 53, seed + 2),
     crest: rise * (500 + (.25 + .75 * swell) * Math.min(2200, ridge * .44)),
     shade: mix(soil, rgb(0x201c33), .19),
-    light: mix(soil, rgb(0xffedb5), .12),
+    light: mix(soil, snow ? rgb(0xf6f5ff) : rgb(0xffedb5), snow ? .12+.32*snow : .12),
   };
 }
 
