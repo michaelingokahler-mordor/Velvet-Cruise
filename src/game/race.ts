@@ -98,6 +98,7 @@ export class Race {
   stage = 0;
   stageTime = 0;
   stageTimes: number[] = [];
+  private lastCheckpointStage = -1;
   runTime = 0;
   countdown = 3.6;
   cars: Car[] = [];
@@ -982,10 +983,12 @@ export class Race {
   }
 
   private passGate(g: Gate): void {
-    if (this.state !== "race" && this.state !== "timeup") return;
-    if (g.kind === "start") return;
-    if (this.state === "timeup") return;
+    // A bump can push the car back over a line. Each stage has one midpoint
+    // checkpoint, and its end gate advances the stage (or ends the race).
+    if (this.state !== "race" || g.kind === "start" || g.stage !== this.stage) return;
     if (g.kind === "check") {
+      if (this.lastCheckpointStage === g.stage) return;
+      this.lastCheckpointStage = g.stage;
       this.timer = Math.min(99, this.timer + this.bonusFor(g));
     } else if (g.kind === "stage") {
       this.stageTimes.push(this.stageTime);

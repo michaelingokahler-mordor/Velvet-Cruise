@@ -218,6 +218,7 @@ class MainScene extends Phaser.Scene {
   private bindingNotice = "";
   private captureSavedAt = -1;
   // results
+  private runRecorded = false;
   private result = { goal: false, score: 0, stage: 0, stageTimes: [] as number[], path: [0] as number[], run: 0, bonus: 0, passBonus: 0, moodLevel: 2, diff: "normal" as DiffId, newBest: new Set<string>(), top: [] as BoardEntry[], topLoaded: false, arcade: -1 };
   // course map: browsing from the title, or showing the route of the run just finished
   private courseMap = new CourseMap();
@@ -1301,8 +1302,10 @@ class MainScene extends Phaser.Scene {
     this.mobileMenuOpen = false;
     this.lastBeep = 99;
     this.lastTick = 99;
+    this.runRecorded = false;
     this.setMode("race");
-    if (this.input2.touchMode && this.input2.tiltWanted && !this.input2.resumeMobile()) {
+    // A previous tilt race may have been abandoned while touch was suspended.
+    if (!this.input2.resumeMobile()) {
       this.paused = true;
       this.openMobile('pause');
     }
@@ -1444,6 +1447,8 @@ class MainScene extends Phaser.Scene {
     if (lv === 3) b.unlock(badgeId("coast-love", tier));
     if (remain <= 5) b.unlock(badgeId("photo-finish", tier));
     this.badgeGoal(r.track.path[STAGE_COUNT - 1] ?? -1);
+    // Persist the final bonuses and splits even if the player closes during the finale.
+    this.recordRun(r, true);
     // a few seconds of "GOAL!" on the road, then the celebration at the end of the coast
     this.time.delayedCall(3800, () => { if (this.race === r && this.mode === "race") this.startEnding(); });
   }
@@ -1885,6 +1890,15 @@ class MainScene extends Phaser.Scene {
     const r = this.race;
     if (!r || (this.mode !== "race" && this.mode !== "ending")) return;
     this.audio.stopEngine();
+    if (!this.runRecorded) this.recordRun(r, goal);
+    if (!goal) this.audio.stopSong(1);
+    this.openMap(true);
+    // Read the board when it is needed, after any uploads during the finale.
+    this.refreshResultRankings();
+  }
+
+  private recordRun(r: Race, goal: boolean): void {
+    this.runRecorded = true;
     const res = this.result;
     res.goal = goal;
     res.score = Math.round(r.score);
@@ -1900,9 +1914,6 @@ class MainScene extends Phaser.Scene {
     res.newBest = new Set();
     res.top = [];
     res.topLoaded = false;
-    // first the course map with the route just driven, then the results
-    this.openMap(true);
-    if (!goal) this.audio.stopSong(1);
     // leaderboards (the run's own difficulty): only better results are kept, so submitting every run is fine
     const subs: Promise<void>[] = [];
     const testRun = TEST_HOOKS; // test hooks never post to the real boards
@@ -1923,7 +1934,6 @@ class MainScene extends Phaser.Scene {
     Promise.all(subs).finally(() => {
       this.rankCache.clear();
       this.rankRequestVersion++;
-      this.refreshResultRankings();
     });
     const had = this.bestScore.get(diff);
     if (!testRun && (had === undefined || res.score > had)) this.bestScore.set(diff, res.score);
