@@ -8,6 +8,7 @@ import { W, Col, rgb, mix } from "../core/fb";
 import { drawText, textWidth } from "../core/font";
 import { t, listBadges, unlockBadge, badgeProgress } from "../platform/services";
 import { fit } from "./ui";
+import { DEMO_GOAL } from "./edition";
 import { goalCount, type GoalProgress } from './goal-progress';
 
 export type Tier = "easy" | "normal" | "hard";
@@ -75,7 +76,7 @@ const GOAL_TYPES: BadgeType[] = [
   { base: "goal-d", icon: GOAL_ICONS.dome, col: rgb(0x5a4ad0) },
   { base: "goal-e", icon: GOAL_ICONS.sunset, col: rgb(0xe8583a) },
   { base: "goal-all", icon: GOAL_ICONS.trophy, col: rgb(0xc89a10) },
-];
+].filter(b => DEMO_GOAL === null || b.base === `goal-${DEMO_GOAL.toLowerCase()}`);
 
 /** The badge kinds, in the order the badges screen shows them. */
 export const BADGE_TYPES: BadgeType[] = [
@@ -94,7 +95,7 @@ export const BADGE_TYPES: BadgeType[] = [
   { base: "photo-finish", icon: I.watch, col: rgb(0xc89a10) },
   { base: "every-road", icon: I.fork, col: rgb(0x2a9ab8) },
   { base: "all-goals", icon: GOAL_ICONS.trophy, col: rgb(0xc89a10), target: 5 },
-];
+].filter(b => DEMO_GOAL === null || (b.base !== "every-road" && b.base !== "all-goals"));
 
 /** Badge id for a kind on a difficulty. The original badges are the Normal set (their ids never
  *  change, so nothing already earned is lost); "Finish on Hard" already existed as coast-hard. */
@@ -107,7 +108,7 @@ export function badgeId(base: string, tier: Tier): string {
 /** Counter name for a difficulty (Normal keeps the original counters). */
 export function statId(stat: string, tier: Tier): string { return tier === "normal" ? stat : `${stat}-${tier}`; }
 
-/** Same ids, order, stats and targets as assets/ui/achievements.json. */
+/** Preserve ids, order, stats and targets from assets/ui/achievements.json in both editions. */
 export const BADGES: BadgeDef[] = [
   ...TIERS.flatMap((tier) => BADGE_TYPES.map((b): BadgeDef => ({
     ...b, id: badgeId(b.base, tier), tier, stat: b.stat ? statId(b.stat, tier) : undefined,
@@ -123,7 +124,10 @@ export function badgeDef(id: string): BadgeDef | undefined { return BADGES.find(
 export const NEAR_MISS_RUN = 20;
 
 export function badgeName(def: BadgeType): string { return t(`badge.${def.base.replace(/-/g, "_")}`); }
-export function badgeDesc(def: BadgeType): string { return t(`badge.${def.base.replace(/-/g, "_")}_desc`); }
+export function badgeDesc(def: BadgeType): string {
+  if (DEMO_GOAL && def.base === "reach-twilight") return t("demo.reach_final");
+  return t(`badge.${def.base.replace(/-/g, "_")}_desc`);
+}
 export function tierName(tier: Rim): string { return tier === "goal" ? t("badge.tier_goal") : t(`diff.${tier}`); }
 /** "Name (Easy)" for a difficulty badge, plain "Name" for a goal badge. */
 export function badgeTitle(def: BadgeDef): string { return def.tier === "goal" ? badgeName(def) : `${badgeName(def)} (${tierName(def.tier)})`; }

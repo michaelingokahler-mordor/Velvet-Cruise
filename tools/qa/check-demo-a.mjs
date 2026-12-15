@@ -5,7 +5,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 const out=resolve('output/demo-a');mkdirSync(out,{recursive:true});
-const modules=['core/fb','game/edition','game/routes','game/track','game/race','game/difficulty','game/coursemap','game/rules','game/arcade','platform/services'];
+const modules=['core/fb','game/edition','game/routes','game/track','game/race','game/difficulty','game/coursemap','game/cars','game/badges','game/rules','game/arcade','platform/services'];
 const contents=modules.map(p=>`export * from './src/${p}';`).join('\n');
 for(const demo of [false,true])await build({stdin:{contents,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',define:{__DEMO_A__:String(demo)},outfile:resolve(out,demo?'demo.cjs':'full.cjs')});
 globalThis.ImageData=class{constructor(w,h){this.width=w;this.height=h;this.data=new Uint8ClampedArray(w*h*4);}};
@@ -33,6 +33,28 @@ assert.equal(map.sel,10);
 for(let i=0;i<20;i++){map.move(0,-1);assert.ok(expected.includes(map.sel));}
 assert.equal(map.sel,0);
 for(const n of expected){const [x,y]=map.node(n);assert.equal(map.hit(x,y),n);}
+
+// Only the browsing map owns the hint line. Results draw their own blinking prompt.
+const fb = new demo.FB();
+function hintColors(path) {
+  map.draw(fb, {get() {}}, 0, path, Math.max(0, path.length - 1), path.length ? -1 : map.sel);
+  return new Set(fb.data.subarray(138 * fb.w, 149 * fb.w)).size;
+}
+assert.ok(hintColors([]) > 1, 'show the route hint when browsing');
+assert.equal(hintColors([0]), 1, 'reserve the prompt line after a first-stage timeout');
+assert.equal(hintColors(expected), 1, 'reserve the prompt line at the finish');
+
+const goal = 'goal-a';
+assert.deepEqual(demo.CARS.map(car => car.id), ['rosso', 'toro']);
+assert.equal(demo.carUnlocked(demo.CARS[0], new Set()), true);
+assert.equal(demo.carUnlocked(demo.CARS[1], new Set()), false);
+assert.equal(demo.carUnlocked(demo.CARS[1], new Set([goal])), true);
+assert.deepEqual(demo.BADGE_ROWS, [13, 13, 13, 1]);
+assert.deepEqual(demo.BADGES.filter(b => b.tier === 'goal').map(b => b.id), [goal]);
+assert.ok(demo.BADGES.every(b => !['every-road', 'all-goals', 'goal-all'].includes(b.base)));
+assert.equal(full.CARS.length, 6);
+assert.deepEqual(full.BADGE_ROWS, [15, 15, 15, 6]);
+assert.equal(full.BADGES.length, 51);
 
 // A demo on the same host cannot read or overwrite the full edition's records.
 const storage=new Map([
