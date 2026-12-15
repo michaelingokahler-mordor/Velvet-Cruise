@@ -112,6 +112,13 @@
       "category": "scenery",
       "emissive": false
     },
+    "snow_spruce": {
+      "file": "snow_spruce.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
     "pump_windmill": {
       "file": "pump_windmill.png",
       "density": 2,
@@ -476,6 +483,20 @@
       "category": "scenery",
       "emissive": false
     },
+    "cabin_alpine_lit": {
+      "file": "cabin_alpine_lit.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": true
+    },
+    "cabin_lodge_lit": {
+      "file": "cabin_lodge_lit.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": true
+    },
     "cabin_snow_lit": {
       "file": "cabin_snow_lit.png",
       "density": 2,
@@ -548,6 +569,13 @@
     },
     "snow_fir": {
       "file": "snow_fir.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
+    "snow_larch": {
+      "file": "snow_larch.png",
       "density": 2,
       "anchor": "bottom-center",
       "category": "scenery",
@@ -632,6 +660,13 @@
     },
     "wagon": {
       "file": "wagon.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
+    "snow_marker": {
+      "file": "snow_marker.png",
       "density": 2,
       "anchor": "bottom-center",
       "category": "scenery",
@@ -4753,8 +4788,22 @@
       "category": "scenery",
       "emissive": false
     },
+    "snow_lip": {
+      "file": "snow_lip.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
     "cove_tuft_b": {
       "file": "cove_tuft_b.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
+    "snow_woodpile": {
+      "file": "snow_woodpile.png",
       "density": 2,
       "anchor": "bottom-center",
       "category": "scenery",

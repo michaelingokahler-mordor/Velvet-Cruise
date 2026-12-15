@@ -1,5 +1,5 @@
 {
-  "classicAtlasSha256": "d2ff140b2a1e5d07671a2f968aaa03204ba869f555ce1dd4bf17642c46d0ae64",
+  "classicAtlasSha256": "750848300e928eb6ff4c5b2ea594408f13120f1f613cd7ccc8d29b093a3d2649",
   "sprites": {
     "redwood": {
       "motif": "redwood",
@@ -123,6 +123,14 @@
     },
     "snow_pine": {
       "motif": "snow_pine",
+      "classicSize": [
+        58,
+        124
+      ],
+      "states": []
+    },
+    "snow_spruce": {
+      "motif": "snow_spruce",
       "classicSize": [
         58,
         124
@@ -545,6 +553,22 @@
       ],
       "states": []
     },
+    "cabin_alpine_lit": {
+      "motif": "cabin_alpine_lit",
+      "classicSize": [
+        104,
+        76
+      ],
+      "states": []
+    },
+    "cabin_lodge_lit": {
+      "motif": "cabin_lodge_lit",
+      "classicSize": [
+        104,
+        76
+      ],
+      "states": []
+    },
     "cabin_snow_lit": {
       "motif": "cabin_snow_lit",
       "classicSize": [
@@ -627,6 +651,14 @@
     },
     "snow_fir": {
       "motif": "snow_fir",
+      "classicSize": [
+        40,
+        74
+      ],
+      "states": []
+    },
+    "snow_larch": {
+      "motif": "snow_larch",
       "classicSize": [
         40,
         74
@@ -726,6 +758,14 @@
       "classicSize": [
         80,
         64
+      ],
+      "states": []
+    },
+    "snow_marker": {
+      "motif": "snow_marker",
+      "classicSize": [
+        10,
+        60
       ],
       "states": []
     },
@@ -7301,10 +7341,26 @@
       ],
       "states": []
     },
+    "snow_lip": {
+      "motif": "snow_lip",
+      "classicSize": [
+        54,
+        20
+      ],
+      "states": []
+    },
     "cove_tuft_b": {
       "motif": "cove_tuft_b",
       "classicSize": [
         44,
+        20
+      ],
+      "states": []
+    },
+    "snow_woodpile": {
+      "motif": "snow_woodpile",
+      "classicSize": [
+        38,
         20
       ],
       "states": []

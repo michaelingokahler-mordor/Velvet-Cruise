@@ -12,6 +12,7 @@ import type { Race, Car } from "./race";
 import type { CovePoint } from "./cove";
 import { smooth, type ForkArm } from './fork-scenery';
 import { headlands, bayFront } from './coast-backdrop';
+import { alpineArt, snowFace } from './snowcap';
 import { LANDSCAPES } from './landscape';
 import { navigationArt } from './navigation-art';
 import { ScaledSurface, type DrawSurface } from '../core/draw-surface';
@@ -312,7 +313,8 @@ export class Renderer {
     if (inst.name === "portal") return; // the tunnel mouth's solid sides (drawn as the building face)
     const facade=inst.hit>0 && inst.x<0 && (inst.name==='house_lit'||inst.name==='shack')
       ? s.landscape?.verge?.facade : undefined;
-    const art=facade??inst.name;
+    const alpine=s.theme===11||s.forkLand?.left.snow!==undefined||s.forkLand?.right.snow!==undefined;
+    const art=alpine?alpineArt(inst,s):facade??inst.name;
     let spr: Spr | undefined;
     let semantic=false;
     if(inst.destinations)spr=this.forkSign(...inst.destinations);
@@ -331,7 +333,11 @@ export class Renderer {
       }
     }
     const lamp=lampPose(inst.name,inst.x);
-    const scale = inst.scale * (lamp?.size??1) * SPR_S * s.S1 / (spr?.density??1);
+    // A change of vegetation at the snowline must keep the original
+    // obstacle width. Both sprites use the same atlas density.
+    const widthRatio = alpine && inst.hit && art !== inst.name && spr
+      ? (this.bank.get(inst.name)?.w ?? spr.w) / spr.w : 1;
+    const scale = inst.scale * widthRatio * (lamp?.size??1) * SPR_S * s.S1 / (spr?.density??1);
     const x = this.fb.w / 2 + (s.cx1 + this.off(s, inst.br) + inst.x * ROAD_W - camX) * s.S1;
     const y = this.horizon + (camY - s.y1 - inst.y) * s.S1;
     if (!spr) {
@@ -346,7 +352,13 @@ export class Renderer {
     if (inst.y > 0 && dw < 5) return;
     if (dw < 10 && inst.name.startsWith("cove_tuft")) return;   // grass groups are details: they vanish before they turn into specks
     // a soft contact shadow ties vegetation, rocks and houses to the ground (the sun is ahead-right, so it falls left)
-    if(s.theme===2 && dw>9 && (inst.name.startsWith('palm')||art.startsWith('shack')||art==='house')) {
+    if(s.theme===11 && dw>7 && SHADOWED.test(art) && !art.startsWith('snow_drift')) {
+      // Broken contact shadow with a blue penumbra, away from the warm sky.
+      const tree=/pine|fir|spruce|larch/.test(art), w=dw*(tree ? .62 : .9);
+      const h=Math.max(1,Math.round(dw*.055)), alpha=(1-fogT)*.26;
+      this.fb.rectA(x-w*.79,y-1,w*1.1,h,rgb(0x687fb0),alpha);
+      this.fb.rectA(x-w*.53,y-1,w*.86,Math.max(1,h*.67),rgb(0x384975),alpha);
+    } else if(s.theme===2 && dw>9 && (inst.name.startsWith('palm')||art.startsWith('shack')||art==='house')) {
       // Low sunset: a tapered, offset shadow beyond the compact contact patch.
       const palm=inst.name.startsWith('palm'), w=dw*(palm ? .32 : .84);
       const h=Math.max(1,Math.round(dw*(palm ? .055 : .085)));
@@ -385,6 +397,11 @@ export class Renderer {
     else if (/crystal/.test(name)) { col = CRYSTAL_GLOW; rw = dw * 1.0; a = 0.2; }
     else if (/neon|signal|billboard/.test(name)) return;
     else { col = LAMP_GLOW; rw = dw * 0.7; a = 0.13; }                       // cabins, tents, houses: a spill from the doorway
+    if(name==='cabin_lodge_lit'||name==='cabin_alpine_lit') {
+      x+=dw*(name==='cabin_lodge_lit' ? -.16 : .17);
+      rw=dw*.56;
+      a=.60;
+    }
     if(name.startsWith('cove_villa_')) {
       x+=dw*(name==='cove_villa_tower_lit' ? .24 : .10);
       rw=dw*.44;
@@ -469,14 +486,16 @@ export class Renderer {
     }
     const camX = race.camWorldX;
     this.camX = camX;
-    const rain = race.weatherAmt("rain"), fogW = race.weatherAmt("fog"), sandW = race.weatherAmt("sand"), snowW = race.weatherAmt("snow");
+    // Only the visible weather follows the skyline across the snowline.
+    // The race continues to use its original weather curve for grip.
+    const st = this.scenicBlend(race);
+    const rain = race.weatherAmt("rain"), fogW = race.weatherAmt("fog");
+    const sandW = st.from===8 && st.to===11 ? 1-st.t : race.weatherAmt("sand");
+    const snowW = (st.from===11 ? 1-st.t : 0) + (st.to===11 ? st.t : 0);
     this.rainAmt = rain;
     // fog and dust swallow the distance
     const thick = Math.max(fogW, sandW * 0.85, rain * 0.3, snowW * 0.26);
     const camY = race.playerY + CAM_H;
-    // Let the skyline and light lead the weather. Use the same world interval
-    // on either side of the join, even when the camera drops the old fork.
-    const st = this.scenicBlend(race);
     const thA = THEMES[st.from], thB = THEMES[st.to];
     const blendT = st.t;
     const th = blendT >= 0.5 ? thB : thA;
@@ -563,7 +582,7 @@ export class Renderer {
       const sth = THEMES[s.theme];
       this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, 0, sth.haze, propsNear);
     }
-    this.weather(race, skyHaze);
+    this.weather(race, skyHaze, snowW, sandW);
   }
 
   private scenicBlend(race: Race): Race["stageBlend"] {
@@ -571,23 +590,26 @@ export class Renderer {
     const fork = seg.fork >= 0 ? race.fork : race.track.forks[seg.stage - 1];
     if (!fork || (seg.fork >= 0 && !race.forkSide)) return race.stageBlend;
     const offset = race.playerZ / SEG_LEN - fork.end;
-    if (offset < -154 || offset >= 230) return race.stageBlend;
-    const path = race.track.path;
-    return { from: path[fork.col], to: path[fork.col + 1], t: smooth((offset + 154) / 384) };
+    const path = race.track.path, from = path[fork.col], to = path[fork.col+1];
+    // After committing to a road, let the sky clear as bare rock appears.
+    // Keep the new sky in place until the normal stage blend has caught up.
+    const lead = from===11 ? 218 : to===11 ? 202 : 154;
+    if (offset < -lead || offset >= 230) return race.stageBlend;
+    const tail = from===11 ? 60 : to===11 ? 164 : 230;
+    return { from, to, t: smooth((offset+lead)/(lead+tail)) };
   }
 
   // --------------------------------------------------------------- weather
-  private weather(race: Race, haze: Col): void {
+  private weather(race: Race, haze: Col, snowW: number, sandW: number): void {
     const dt = Math.max(0, Math.min(0.05, this.time - this.lastT));
     this.lastT = this.time;
     const dry = 1 - race.tunnelAmt; // no rain, dust or fog inside a tunnel
-    const rain = race.weatherAmt("rain") * dry, fog = race.weatherAmt("fog") * dry, sand = race.weatherAmt("sand") * dry, heat = race.weatherAmt("heat") * dry;
+    const rain = race.weatherAmt("rain") * dry, fog = race.weatherAmt("fog") * dry, sand = sandW * dry, snow = snowW * dry;
     const sp = race.speed / MAX_SPEED;
     if (fog > 0.01) this.fogBanks(fog, haze);
     if (sand > 0.01) this.sandstorm(sand, haze);
     if (rain > 0.01) this.rain(rain, race, dt, sp);
     else this.drops.length = 0;
-    const snow = race.weatherAmt("snow") * dry;
     if (snow > 0.01) this.snow(snow, race, dt, sp);
     else this.flakes.length = 0;
   }
@@ -905,6 +927,23 @@ export class Renderer {
         const verge = arm ? f(arm.shoulder) : shoulder;
         fb.trap(Y2, a2 - W2 * 1.42, a2, Y1, a1 - W1 * 1.42, a1, verge);
         if (land || (two && k === 0)) fb.trap(Y2, a2, a2 + W2 * 1.42, Y1, a1, a1 + W1 * 1.42, verge);
+        if (s.theme===11||arm?.snow) {
+          const cover=arm?.snow??1;
+          // Scalloped edges on both shoulders. Taper around the split so
+          // only the selected mountainside carries snow into the next stage.
+          if(cover>.02&&W1>5)for(const dir of [-1,1]) {
+            const near=dir<0?s.landscape?.left:s.landscape?.right;
+            const far=dir<0?n.landscape?.left:n.landscape?.right;
+            const u=near?.snow?.drift??.45, v=far?.snow?.drift??u;
+            const start=1.4-u*.23, end=1.4-v*.23;
+            const edge=(x:number,w:number,inner:number,outer:number)=>x+w*(dir<0?-outer:inner);
+            const rim=(i:number,j:number,z:number,c:Col)=>fb.trap(
+              Y2,edge(a2,W2,j,z),edge(a2,W2,z,j),
+              Y1,edge(a1,W1,i,z),edge(a1,W1,z,i),mix(verge,f(c),cover));
+            rim(start-.03,end-.03,1.44,rgb(0xb1c5dd));
+            rim(start,end,1.44,rgb(0xf7f9ff));
+          }
+        }
         if (arm && split && W1 > 6) {
           // A narrow worn lip at the edge of the sand, anchored to the road.
           const hem = f(mix(arm.shoulder, arm.shade, split.edge * .53));
@@ -928,6 +967,15 @@ export class Renderer {
           const glint = f(mix(sheen, ICE_GLINT, ((s.i >> 1) & 1) ? 0.75 : 0.45));
           fb.trap(Y2, xC2 + W2 * g0, xC2 + W2 * (g0 + gw), Y1, xC1 + W1 * g0, xC1 + W1 * (g0 + gw), glint);
           const g1 = r - (r - l) * 0.25;
+          if(s.theme===11){
+            // A short facet on real ice, bounded by the physical patch.
+            const cell=Math.floor(s.i/21),dist=s.i-cell*21;
+            const center=l+(r-l)*(.2+.6*cellRand(cell,961));
+            const size=(j:number)=>Math.max(0,1-Math.abs(j-10)/6)*(r-l)*.12;
+            const u=size(dist),v=size(dist+1);
+            if(u||v)fb.trap(Y2,xC2+W2*(center-v),xC2+W2*(center+v),
+              Y1,xC1+W1*(center-u),xC1+W1*(center+u),f(mix(sheen,rgb(0xe3f6ff),s.ice*.52)));
+          }
           fb.trap(Y2, xC2 + W2 * g1, xC2 + W2 * (g1 + gw * 0.6), Y1, xC1 + W1 * g1, xC1 + W1 * (g1 + gw * 0.6), f(mix(sheen, ICE_GLINT, 0.35)));
         }
       }
@@ -1244,6 +1292,10 @@ export class Renderer {
       q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
     for(let k=5;k>=0;k--) {
+      if(k===0&&a.snow&&b.snow) {
+        snowFace(a,b,right,band,s.S1*a.points[1].h);
+        continue;
+      }
       const face=k===0&&(a.cutting>.1||b.cutting>.1);
       band(k,0,1,0,1,face?st.rock[1]:st.colors[k]);
       // Large irregular patches, with long quiet intervals between them.
@@ -1281,7 +1333,7 @@ export class Renderer {
           }
         }
       }
-      if(st.kind==='snow'&&k!==1&&k!==5) {
+      if(st.kind==='snow'&&k>=2&&k<5) {
         const snowA=.61+.17*vnoise(s.i/28,k+861),snowB=.61+.17*vnoise((s.i+1)/28,k+861);
         band(k,snowA,1,snowB,1,st.colors[2]);
       }
@@ -1293,6 +1345,10 @@ export class Renderer {
       band(plotBand,.5-t0*.4,.5+t0*.4,.5-t1*.4,.5+t1*.4,paving);
       // A small foundation lip joins the full level shelf, rather than a
       // cream band extending for the entire length of a settlement.
+      if(st.kind==='snow'&&t0>0){
+        band(plotBand,.5-t0*.28,.5+t0*.28,.5-t1*.28,.5+t1*.28,rgb(0xe1d7d0));
+        band(plotBand,.5-t0*.17,.5+t0*.17,.5-t1*.17,.5+t1*.17,rgb(0xffdfac));
+      }
       if(plotBand===1&&t0>.4&&s.S1*400>1)band(0,.92,1,.92,1,mix(st.colors[0],paving,.55));
     }
   }

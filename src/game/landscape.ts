@@ -1,6 +1,7 @@
 // Cosmetic scenery, independent of road generation and its random stream.
 // Sections are closed volumes; all added objects follow the same ground mesh.
 import { rgb, type Col } from '../core/fb';
+import { carveSnow, type SnowSection } from './snowcap';
 import { dressVerge, type CoastVerge } from './coast-verge';
 import { ROAD_W, SPR_S } from './config';
 import { coveHeight, type CoveSection, type CovePlot } from './cove';
@@ -42,7 +43,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -59,13 +60,19 @@ function section(s:Seg,first:number,end:number,st:LandscapeStyle,right:boolean):
   const rock=st.kind==='rock'||st.kind==='snow'||s.theme===7;
   const inside=right?s.curve:-s.curve;
   const buttress=st.kind==='rock'?smooth((vnoise(i/230,seed+811)-.44)/.28)*.8:0;
-  const cutting=rock&&s.fork<0&&!(right&&s.theme===9)?Math.max(pass*(.72+.28*smooth((inside+.2)/2)),pass?0:smooth((inside-.8)/2.4)*.35,buttress)*(.75+.25*pocket)*fade:0;
+  let cutting=rock&&s.fork<0&&!(right&&s.theme===9)?Math.max(pass*(.72+.28*smooth((inside+.2)/2)),pass?0:smooth((inside-.8)/2.4)*.35,buttress)*(.75+.25*pocket)*fade:0;
+  if(st.kind==='snow') {
+    // A bend can have one exposed side, or two walls at the narrowest
+    // point. Outside the narrows only a few rocky spurs reach road level.
+    const gap=smooth((vnoise(i/141,seed+936)-.24)/.42);
+    cutting*=pass ? .38+.62*gap : .55;
+  }
   const close=[3,4,13,14].includes(s.theme)?Math.max(windowAt(progress,.20,.35),windowAt(progress,.52,.66),windowAt(progress,.82,.98))*(.7+.3*vnoise(i/280,seed+813)):0;
   const bank=(st.bank*(.7+.5*vnoise(i/130,seed+802))+cutting*(s.theme===7?6500:s.theme===11?7200:4400)+close*st.ridge*.14)*fade;
   const shelf=st.bank*(.65+.5*vnoise(i/240,seed+803))*fade;
   const hill=st.ridge*(.45+.4*vnoise(i/310,seed+804)+.15*vnoise(i/95,seed+814))*fade;
   const lowRight=right&&[6,9,12].includes(s.theme) ? .35 : 1;
-  return {points:[
+  const land:LandSection={points:[
     {x:foot,h:0},
     {x:foot+1350-cutting*650,h:bank},
     {x:foot+7600+900*vnoise(i/160,seed+805)-close*2500,h:shelf+cutting*2400+close*hill*.38},
@@ -74,13 +81,15 @@ function section(s:Seg,first:number,end:number,st:LandscapeStyle,right:boolean):
     {x:foot+36000,h:hill*.3*lowRight},
     {x:foot+100000,h:0},
   ],meadow:vnoise(i/85,seed+808),rock:vnoise(i/47,seed+809),cutting};
+  if(st.kind==='snow')carveSnow(land,i,seed,fade);
+  return land;
 }
 
 // Widths matter to placement even for passable decoration. Values are atlas
 // pixel widths, deliberately rounded up for overhanging crowns and verandas.
 const WIDTH:Record<string,number>={house_lit:96,winery:152,windmill:88,shack:104,shack_lagoon:104,shack_veranda:104,lifeguard:80,
   saloon_lit:104,store_lit:100,observatory_lit:100,radio_dish:64,antenna_lit:48,
-  cabin_lit:104,cabin_snow_lit:104,gas_station:160,water_tower:64,wagon:88,
+  cabin_lit:104,cabin_snow_lit:104,cabin_alpine_lit:104,cabin_lodge_lit:104,snow_woodpile:38,gas_station:160,water_tower:64,wagon:88,
   barrel:40,barrels:52,campfire_lit:48,rowboat:88,telescope:64,
   redwood:96,pine:72,stone_pine:120,cypress:64,cypress_tall:56,olive:96,
   palm_a:96,palm_b:88,palm_c:96,palm_g:100,lake_spruce:88,birch:80};
@@ -129,7 +138,8 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       for(const right of st.both?[false,true]:[false]) {
         const g=ground(m,right)!,key=k*2+(right?1:0);
         const offset=1600+cellRand(key,node+821)*3600;
-        if(cellRand(key,node+822)>.24) {
+        const clearing=node===11&&vnoise(m/210,right?954:953)<.38;
+        if(!clearing&&cellRand(key,node+822)>.24) {
           const tree=st.trees[k%st.trees.length];
           add(m,tree,g.points[1].x+offset,node===7?3.4:node===8?2.1:2.35,right);
           add(m+13,st.trees[(k+1)%st.trees.length],ground(m+13,right)!.points[1].x+offset+1400,1.95,right);
@@ -145,10 +155,15 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       const m=base+Math.floor(cellRand(k,node+840)*25);
       if(!clear(m,24)||cellRand(k,node+841)<.19)continue;
       for(const right of st.both?[false,true]:[false]) {
+        if(node===11&&vnoise(m/210,right?954:953)<.38)continue;
         const g=ground(m,right)!,band=k%3===0?3:2;
         const x=g.points[band].x+500+cellRand(k,node+842)*2100;
         const size=node===9?3.4:node===7?3.6:5.2;
         add(m,st.trees[k%st.trees.length],x,size,right,k%2===0);
+        if(node===11&&k%3===0) {
+          add(m+17,'snow_fir',x+1050,3.8,right,true);
+          add(m-11,'snow_pine',x+2450,4.6,right);
+        }
         if(k%3!==1)add(m+9,st.trees[(k+1)%st.trees.length],x+1600,size*.76,right);
         add(m-8,st.shrubs[k%st.shrubs.length],x-700,3.1,right,true);
         if(k%2===0)add(m+18,st.stones[k%st.stones.length],x+700,node===9?4.4:3.8,right);
@@ -218,7 +233,18 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     if(node===2||node===4)yield* dressVerge(segs,first,end);
     if(node===7)for(let k=0;k<3;k++)plot(first+600+k*2000,['cabin_lit','fern','log'],k%2===1,2);
     if(node===8)for(let k=0;k<2;k++)plot(first+1200+k*3300,['gas_station','cactus','barrels'],k%2===1,2.25);
-    if(node===11)for(let k=0;k<3;k++)plot(first+700+k*2100,['cabin_snow_lit','snow_drift','snowman'],k%2===1,2);
+    if(node===11){
+      // Small settlements in the open stretches between the three cuts.
+      // Street plots can follow the grade of the ascent and descent.
+      const stops=[480,695,835,2520,2650,2810,3120,5070,5220,5480,7050,7200];
+      for(const [k,offset] of stops.entries()) {
+        if(first+offset>=end-20)break;
+        if(k%3===0)yield;
+        const right=segs[first+offset-35].curve<0;
+        const home=k%3===0?'cabin_lodge_lit':k%3===1?'cabin_alpine_lit':'cabin_snow_lit';
+        plot(first+offset,[home,'snow_fir',k%3===2?'snowman':'snow_woodpile'],right,3.6,1,true);
+      }
+    }
     if(node===12)for(let k=0;k<5;k++) {
       plot(first+400+k*1300,['saloon_lit','hitch_rail','wagon'],false,2.25);
       plot(first+540+k*1300,['store_lit','barrels','water_tower'],true,2.1);
