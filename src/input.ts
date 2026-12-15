@@ -277,6 +277,7 @@ export class Input {
   resumeMobile(): boolean {
     if (this.touchMode && this.tiltWanted && !['denied','unavailable'].includes(this.motionStatus) && !this.motion.calibrated) return false;
     this.pointers.clear();
+    this.mobilePause = false;
     this.mobileSuspended = false;
     return true;
   }
