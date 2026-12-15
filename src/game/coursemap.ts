@@ -105,7 +105,8 @@ export class CourseMap {
           drawText(fb, String(c + 1), x, y + 12, C.ink, { align: "center" });
           if (c > 0) this.line(fb, this.node(COAST_PATH[c - 1]), [x, y], rgb(0x6a6a74));
         }
-        drawText(fb, t("demo.map_hint"), W / 2, 140, C.ink, { align: "center" });
+        // After a run this line belongs to the blinking continue prompt.
+        if (path.length === 0) drawText(fb, t("demo.map_hint"), W / 2, 140, C.ink, { align: "center" });
       }
       for (const [k, pts] of DEMO ? [] : Object.entries(this.data.edges)) {
         void k;

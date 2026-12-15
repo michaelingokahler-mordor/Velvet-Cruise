@@ -35,7 +35,12 @@ async (page) => {
   same(map.path, [0,1,2,3,4], 'Result map cannot display the inland path');
   assert(map.selected.every(node => [0,1,2,3,4].includes(node)), 'Map selection must stay within demo stages');
   report.checks.push('result map and selection limited to five coastal stages');
-  await page.waitForFunction(() => __demoQA.mode === 'map' && __demoQA.modeT > .1);
+  // Capture the continue prompt once the entire route is visible.
+  await page.waitForFunction(() => {
+    const s = __demoQA;
+    return s.mode === 'map' && s.mapRun && s.mapProg >= s.result.path.length - 1 &&
+      s.modeT > .8 && s.time2 % 1 < .15;
+  });
   await page.screenshot({path:'output/playwright/demo-e/map.png'});
   const ending = await page.evaluate(() => { __ending('A', 3); return {mode:__demoQA.mode, background:__demoQA.fin.bg}; });
   assert(ending.mode === 'ending' && ending.background === 'ending_bg', 'Ending preview must remain at E: ' + JSON.stringify(ending));

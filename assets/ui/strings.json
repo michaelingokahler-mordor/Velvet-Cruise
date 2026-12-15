@@ -44,6 +44,7 @@
   {"id":"graphics.plus","text":"Plus 640 x 360"},
   {"id":"graphics.loading","text":"Loading graphics..."},
   {"id":"graphics.failed","text":"Could not load graphics. Try again."},
+  {"id":"graphics.demo","text":"Plus requires the full game."},
   {"id":"graphics.locked","text":"Reach all Normal goals: {n}/5"},
   {"id":"graphics.preparing","text":"Plus artwork is in development."},
   {"id":"graphics.active","text":"Active: {mode}"},
@@ -1236,6 +1237,7 @@
   { "id": "garage.locked", "text": "Reach Goal" },
   { "id": "demo.tagline", "text": "DEMO - COAST ROUTE E" },
   { "id": "demo.map_title", "text": "DEMO ROUTE E" },
+  { "id": "demo.reach_final", "text": "Reach the final stage." },
   { "id": "demo.map_hint", "text": "FIVE STAGES - ONE DESTINATION" }
  ]
 }

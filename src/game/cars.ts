@@ -1,6 +1,7 @@
 // Stable saved car identities; all handle the same so rankings stay fair.
 // `skin` is the sprite-name prefix in the atlas (tools/art/vehicles/make_*.py).
 import { Col, rgb } from "../core/fb";
+import { DEMO_GOAL } from "./edition";
 
 export interface CarDef {
   /** Stable id (remembered choice, analytics). */
@@ -19,7 +20,7 @@ export const CARS: CarDef[] = [
   { id: "stallion", skin: "player_blue", nameKey: "car.stallion", descKey: "car.stallion_desc", col: rgb(0x3e7ae6), goal: "B" },
   { id: "comet", skin: "player_silver", nameKey: "car.comet", descKey: "car.comet_desc", col: rgb(0xaabbd0), goal: "D" },
   { id: "azure", skin: "player_azure", nameKey: "car.azure", descKey: "car.azure_desc", col: rgb(0x35c7bd), goal: "E" },
-];
+].filter(car => DEMO_GOAL === null || !car.goal || car.goal === DEMO_GOAL);
 
 export function carUnlocked(car: CarDef, goals: ReadonlySet<string>): boolean {
   return !car.goal || goals.has(`goal-${car.goal.toLowerCase()}`);

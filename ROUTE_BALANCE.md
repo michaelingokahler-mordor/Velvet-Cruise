@@ -81,6 +81,6 @@ App-Kennung, Steuerungspräferenzen, Fahrzeugwahl, eingegebener Name und erreich
 - Acht zusätzliche beschleunigte Fahrten in der Windows-Laufzeit erreichen alle fünf Ziele auf Normal sowie eine Route auf Leicht und zwei auf Schwer, darunter Regen und Schnee. Sie verwenden den originalen Wrapper mit einem isolierten Testprofil. Alle acht Fahrten bestehen ohne Konsolenfehler; ihr Ergebnis steht in `output/route-balance/native-validation.json`.
 - Ein physisches Gamepad und ein menschlicher Fahrgefühltest sind durch diese Prüfungen nicht abgedeckt.
 
-Die früheren Grafikprüfungen `qa:depth` vergleichen absichtlich mit einer unveränderten historischen Straße. Für diese autorisierte Änderung von Strecke und Physik gilt `qa:balance` als neue Gesamtprüfung. Ihre lokale Ausgangsfassung liegt unter `output/route-balance/before.cjs`; die zugehörigen Quellen sind in `source-before.zip` gesichert.
+Die früheren Grafikprüfungen `qa:depth` vergleichen absichtlich mit einer unveränderten historischen Straße. Für diese autorisierte Änderung von Strecke und Physik gilt `qa:balance` als neue Gesamtprüfung. Bei jedem Lauf erzeugt `qa:balance` die Vergleichsdatei `output/route-balance/before.cjs` aus dem Git-Commit `466be89`. Bei einem flachen Klon muss dieser Commit in der lokalen Historie vorhanden sein.
 
 Der vollständige neue Windows-Build liegt separat unter `output/windows/Velvet-Cruise-Windows-2026-10-23-Extended-Tour`. Die vorherigen Builds bleiben erhalten. Das Paket wird anhand aller Dateihashes und des ZIP-Inhalts geprüft. Es wird nichts committed oder gepusht.

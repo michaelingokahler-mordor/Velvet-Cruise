@@ -785,6 +785,7 @@ class MainScene extends Phaser.Scene {
     const go=this.submenu(dt,taps,'graphics.title',['graphics.classic','graphics.plus','rank.back']);
     const choice=this.graphicsChoice;
     const text=choice.busy?t('graphics.loading'):choice.error==='load'?t('graphics.failed'):
+      DEMO?t('graphics.demo'):
       (!this.goalProgress.current.plusUnlocked&&!GRAPHICS_TEST)?t('graphics.locked',{n:goalCount(this.goalProgress.current,'normal')}):
       !this.plusAvailable&&!GRAPHICS_TEST?t('graphics.preparing'):t('graphics.active',{mode:choice.mode==='plus'?'Plus':'Classic'});
     para(this.fb,text,W/2,130,choice.error?C.pink:C.grey,W-84);
@@ -2360,7 +2361,7 @@ class MainScene extends Phaser.Scene {
       parts.forEach((q, i) => { drawText(fb, q, tx, 27, TIER_RIM[kinds[i]][1], { outline: C.ink }); tx += textWidth(q) + gap; });
     }
 
-    // one row of medals per difficulty, and a last row for the five goals and the grand one
+    // One row per difficulty, followed by the available goal badges.
     const rowStart = BADGE_ROWS.map((_, r) => BADGE_ROWS.slice(0, r).reduce((q, x) => q + x, 0));
     const row = rowStart.findIndex((st, r) => this.badgeSel >= st && this.badgeSel < st + BADGE_ROWS[r]);
     const col = this.badgeSel - rowStart[row];

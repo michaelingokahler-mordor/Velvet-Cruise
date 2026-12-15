@@ -3,8 +3,12 @@ import {build} from 'esbuild';
 import {createRequire} from 'node:module';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {buildBaseline} from './helpers/baseline.mjs';
 
 const out=resolve('output/route-balance');mkdirSync(out,{recursive:true});
+// Compare against the last track before the stage extensions, even on a clean checkout.
+const baseline = '466be890ecd3360c0064d53462c95a72f1fc386b';
+await buildBaseline(baseline, "export { Track } from './src/game/track';", resolve(out, 'before.cjs'));
 const exports=['core/fb','core/materials','game/track','game/race','game/config','game/difficulty','game/routes','game/themes','game/render','game/ui','game/stage-extension','game/elevation'];
 await build({stdin:{contents:exports.map(p=>`export * from './src/${p}';`).join('\n'),resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',outfile:resolve(out,'after.cjs')});
 globalThis.ImageData=class{constructor(w,h){this.width=w;this.height=h;this.data=new Uint8ClampedArray(w*h*4);}};
@@ -67,6 +71,7 @@ function drive(path,diff,cruise=.997){
  for(let tick=0;tick<60*900&&r.state!=='goal'&&r.state!=='over';tick++){
   r.update(1/60,r.autopilot(1/60,cruise));if(r.offroad)offroad++;
  }
+ if(r.state==='goal')assert.deepEqual(r.track.path,path,'finish on the requested route');
  return {path,difficulty:diff.id,state:r.state,stage:r.stage,remaining:+r.timer.toFixed(2),runTime:+r.runTime.toFixed(2),crashes,offroadSeconds:+(offroad/60).toFixed(2),gates};
 }
 const runs=[];
@@ -75,6 +80,6 @@ for(const diff of m.DIFFS.filter(d=>!process.argv.some(a=>a.startsWith('--diffic
  const group=runs.filter(r=>r.difficulty===diff.id),finished=group.filter(r=>r.state==='goal');
  console.log(JSON.stringify({difficulty:diff.id,finished:finished.length,total:group.length,minRemaining:Math.min(...finished.map(r=>r.remaining)),maxRemaining:Math.max(...finished.map(r=>r.remaining)),failures:group.filter(r=>r.state!=='goal').map(r=>({path:r.path,stage:r.stage,crashes:r.crashes,offroad:r.offroadSeconds}))}));
 }
-const report={status:runs.length===48&&runs.every(r=>r.state==='goal')?'PASS':'TUNING',normalClocks:'all start/checkpoint/end awards identical to pre-extension build',routes:routes.length,groundSections,fullHouses,stages:[...stageEvidence.values()].sort((a,b)=>a.node-b.node),difficulty:m.DIFFS,runs};
+const report={baseline,status:runs.length===48&&runs.every(r=>r.state==='goal')?'PASS':'TUNING',normalClocks:'all start/checkpoint/end awards identical to pre-extension build',routes:routes.length,groundSections,fullHouses,stages:[...stageEvidence.values()].sort((a,b)=>a.node-b.node),difficulty:m.DIFFS,runs};
 writeFileSync(resolve(out,'balance-validation.json'),JSON.stringify(report,null,2));
 if(!process.argv.includes('--probe'))assert.equal(report.status,'PASS','Every route must be demonstrably finishable on all difficulties');
