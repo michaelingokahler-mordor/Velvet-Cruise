@@ -39,11 +39,12 @@ function heightAt(profile: ElevationProfile, progress: number): number {
 }
 
 /** Elevation consumes no RNG and is applied before terrain, plots and lamps. */
-export function applyStageElevation(segs: Seg[], stage: StageInfo): void {
+export function* applyStageElevation(segs: Seg[], stage: StageInfo): Generator<void> {
   const profile = ELEVATION_PROFILES[stage.node];
   if (!profile) return;
   const { startSeg, endSeg } = stage, entrance = segs[startSeg].y1, length = endSeg - startSeg;
   for (let i = startSeg; i < endSeg; i++) {
+    if ((i - startSeg) % 256 === 0) yield;
     segs[i].y1 = entrance + heightAt(profile, (i - startSeg) / length);
     segs[i].y2 = entrance + heightAt(profile, (i + 1 - startSeg) / length);
   }

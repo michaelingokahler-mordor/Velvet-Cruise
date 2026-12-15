@@ -35,7 +35,7 @@ function section(s: Seg, first: number, end: number): BluffSection {
   ], spur, meadow:vnoise(i/91,507), rock:vnoise(i/57,508) };
 }
 
-export function dressBluffs(segs: Seg[], from: number): void {
+export function* dressBluffs(segs: Seg[], from: number): Generator<void> {
   let first=from;
   while(first<segs.length && segs[first].theme!==1) first++;
   let end=first;
@@ -43,6 +43,7 @@ export function dressBluffs(segs: Seg[], from: number): void {
   if(first===end) return;
   for(let i=first;i<end;i++) {
     const s=segs[i];
+    if ((i-first)%128===0) yield;
     s.bluffs=section(s,first,end);
     // The elevated lighthouse never participates in collision (race.ts ignores
     // props above y=50). Replace it with the grounded landmark below. All active
