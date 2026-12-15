@@ -11,6 +11,7 @@ import { DEMO } from "./edition";
 import { dressCove, type CoveSection } from "./cove";
 import { dressBluffs, type BluffSection } from "./bluffs";
 import { dressLandscape, type Landscape } from "./landscape";
+import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
 
@@ -59,6 +60,7 @@ export interface Seg {
   bluffs?: BluffSection;
   /** Cosmetic closed ground for the remaining natural stages. */
   landscape?: Landscape;
+  forkLand?: ForkScenery;
   wallH: number;     // land-side (left) wall height at the near edge
   wallOff: number;   // land-side wall distance (road half-widths)
   wallRH: number;    // right-hand wall (land stages), 0 = none
@@ -139,6 +141,12 @@ export function forkSplit(u: number): number {
 export const TUN_H = 3400, TUN_W = 1.62, PORTAL_W = 9, PORTAL_H = TUN_H + 7400;
 /** City stages: distance of the tower fronts from the road centre (road half-widths). */
 export const CITY_OFF = 2.35;
+
+const wallPhaseAt = (i: number) => .004 * i + (.002 / .0013) * (1 - Math.cos(i * .0013));
+const waveAt = (i: number) => .5 + .5 * Math.sin(i * .0021 + 1.3);
+function beachWidth(th: Theme, wave: number, wave2: number): number {
+  return RUNOFF_PLUS * .7 + (th.wall === "town" ? .9 + wave * 1.2 : .45 + wave2 * .3) + (th.noRail ? .55 : 0);
+}
 
 const LENGTHS = [6000, 6300, 6600, 6900, 7200];
 const F_TIME = [0.8, 0.83, 0.86, 0.88, 0.9];
@@ -501,7 +509,10 @@ class Road {
     yield* dressBluffs(segs, firstSeg);
     yield* dressLandscape(segs, firstSeg);
     for(const fork of this.forks) {
-      if(!fork)continue;
+      if(!fork || fork.start < firstSeg)continue;
+      // Sample the destination shoreline without consulting the planned exit.
+      const coast = THEMES[fork.left].side !== 'land' ? THEMES[fork.left] : THEMES[fork.right];
+      yield* dressFork(segs, fork, beachWidth(coast, .5 + .5 * Math.sin(wallPhaseAt(fork.end)), waveAt(fork.end)));
       let i=fork.start-125;
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
@@ -757,9 +768,9 @@ class Road {
       if ((i - from) % 256 === 0) yield;
       s.sprites = EMPTY;
       s.bL = s.bR = 0;
-      const wallPhase = 0.004 * i + (0.002 / 0.0013) * (1 - Math.cos(i * 0.0013));
+      const wallPhase = wallPhaseAt(i);
       const wave = 0.5 + 0.5 * Math.sin(wallPhase);
-      const wave2 = 0.5 + 0.5 * Math.sin(i * 0.0021 + 1.3);
+      const wave2 = waveAt(i);
       // painted slopes keep one smooth ridge line (the old per-segment jitter made a saw-toothed crest)
       const jit = th.terrain ? 0.94 + 0.12 * vnoise(i / 53, s.theme + 40) : 0.9 + 0.2 * ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
       const [h, off] = wallShape(th.wall, wave, wave2);
@@ -777,7 +788,7 @@ class Road {
         s.wallRH = 0;
         // sea side: guardrail on cliffs, open beach in town
         s.rail = th.noRail ? 0 : th.wall === "town" ? (wave2 > 0.45 ? 0 : 1) : 1;
-        s.beach = RUNOFF_PLUS * 0.7 + (th.wall === "town" ? 0.9 + wave * 1.2 : 0.45 + wave2 * 0.3) + (th.noRail ? 0.55 : 0);
+        s.beach = beachWidth(th, wave, wave2);
       }
       // a split opens onto flatter, wider ground
       if (s.fork >= 0) {
