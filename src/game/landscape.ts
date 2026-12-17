@@ -2,6 +2,7 @@
 // Sections are closed volumes; all added objects follow the same ground mesh.
 import { rgb, type Col } from '../core/fb';
 import { carveSnow, type SnowSection } from './snowcap';
+import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -45,7 +46,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -115,6 +116,10 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if ((i-first)%96===0) yield;
       s.landscape={left:section(s,first,end,st,false)};
       if(st.both)s.landscape.right=section(s,first,end,st,true);
+      if(node===7) {
+        carveRedwood(s.landscape.left,i-first,false);
+        carveRedwood(s.landscape.right!,i-first,true);
+      }
       if(node===14) {
         carveSummit(s.landscape.left,i-first,goal-first,false);
         carveSummit(s.landscape.right!,i-first,goal-first,true);
@@ -145,7 +150,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     // Irregular groups separated by genuinely quiet ground. A few tall stems
     // frame the road, most trees belong to the broad middle ground.
     if(node===14)yield* summitGroves(segs,first,end,goal,st,add);
-    else for(let k=0,base=first+90;base<end-100;k++,base=first+90+k*124) {
+    else if(node!==7)for(let k=0,base=first+90;base<end-100;k++,base=first+90+k*124) {
       const m=base+Math.floor(cellRand(k,node+820)*25);
       if(!clear(m,30))continue;
       for(const right of st.both?[false,true]:[false]) {
@@ -154,7 +159,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         const clearing=node===11&&vnoise(m/210,right?954:953)<.38;
         if(!clearing&&cellRand(key,node+822)>.24) {
           const tree=st.trees[k%st.trees.length];
-          add(m,tree,g.points[1].x+offset,node===7?3.4:node===8?2.1:2.35,right);
+          add(m,tree,g.points[1].x+offset,node===8?2.1:2.35,right);
           add(m+13,st.trees[(k+1)%st.trees.length],ground(m+13,right)!.points[1].x+offset+1400,1.95,right);
         }
         add(m-12,st.shrubs[k%st.shrubs.length],ground(m-12,right)!.points[1].x+900+offset*.25,2.1,right,true);
@@ -163,15 +168,15 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     }
     // An independent layer occupies the rising middle slopes, rather than
     // reusing only the first bank beside the road. Groups leave real gaps.
-    const groveStep=[3,7,11,13].includes(node)?53:78;
-    if([3,4,6,7,9,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
+    const groveStep=[3,11,13].includes(node)?53:78;
+    if([3,4,6,9,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
       const m=base+Math.floor(cellRand(k,node+840)*25);
       if(!clear(m,24)||cellRand(k,node+841)<.19)continue;
       for(const right of st.both?[false,true]:[false]) {
         if(node===11&&vnoise(m/210,right?954:953)<.38)continue;
         const g=ground(m,right)!,band=k%3===0?3:2;
         const x=g.points[band].x+500+cellRand(k,node+842)*2100;
-        const size=node===9?3.4:node===7?3.6:5.2;
+        const size=node===9?3.4:5.2;
         add(m,st.trees[k%st.trees.length],x,size,right,k%2===0);
         if(node===11&&k%3===0) {
           add(m+17,'snow_fir',x+1050,3.8,right,true);
@@ -243,7 +248,12 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       plot(first+380+k*980,[k%2?'shack_lagoon':'shack_veranda','palm_c','surfboards'],false,2.45,1,true);
     }
     if(node===2||node===4)yield* dressVerge(segs,first,end);
-    if(node===7)for(let k=0;k<3;k++)plot(first+600+k*2000,['cabin_lit','fern','log'],k%2===1,2);
+    if(node===7) {
+      plot(first+600,['cabin_lit','fern','log'],false,2.6);
+      // Outside the enclosed climbing bend, in a gap visible from both lanes.
+      plot(first+3040,['cabin_lit','fern','log'],true,3.55);
+      yield* redwoodGroves(segs,first,end,add);
+    }
     if(node===8)for(let k=0;k<2;k++)plot(first+1200+k*3300,['gas_station','cactus','barrels'],k%2===1,2.25);
     if(node===11){
       // Small settlements in the open stretches between the three cuts.
@@ -290,7 +300,10 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if((i-first)%512===0)yield;
       for(const p of segs[i].sprites)if(p.hit===0&&p.y>=0) {
         const g=ground(i,p.x>0);
-        if(g)p.y=coveHeight(g,Math.abs(p.x)*ROAD_W);
+        if(g) {
+          p.y=coveHeight(g,Math.abs(p.x)*ROAD_W);
+          if(g.redwood && p.name==='rock_b')p.y-=5*SPR_S*p.scale;
+        }
       }
     }
     if(node===14)seatSummitRocks(segs,first,goal);

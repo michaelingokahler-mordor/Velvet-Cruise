@@ -1,5 +1,5 @@
 {
-  "classicAtlasSha256": "750848300e928eb6ff4c5b2ea594408f13120f1f613cd7ccc8d29b093a3d2649",
+  "classicAtlasSha256": "0394bb9d99842dc936472bcc7afc30fab2ac9aa06b765b213841a5ce14a621b1",
   "sprites": {
     "redwood": {
       "motif": "redwood",
@@ -7073,6 +7073,14 @@
       "motif": "rock_dark",
       "classicSize": [
         58,
+        38
+      ],
+      "states": []
+    },
+    "redwood_bear": {
+      "motif": "redwood_bear",
+      "classicSize": [
+        56,
         38
       ],
       "states": []

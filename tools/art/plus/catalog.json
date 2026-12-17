@@ -4564,6 +4564,13 @@
       "category": "scenery",
       "emissive": false
     },
+    "redwood_bear": {
+      "file": "redwood_bear.png",
+      "density": 2,
+      "anchor": "bottom-center",
+      "category": "scenery",
+      "emissive": false
+    },
     "crash_lady_fly": {
       "file": "crash_lady_fly.png",
       "density": 2,

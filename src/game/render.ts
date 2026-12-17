@@ -13,6 +13,8 @@ import type { CovePoint } from "./cove";
 import { smooth, type ForkArm } from './fork-scenery';
 import { headlands, bayFront } from './coast-backdrop';
 import { alpineArt, snowFace } from './snowcap';
+import { redwoodFace } from './redwood';
+import { forestExitArt, forestMist, forestSprite, forestStone } from './redwood-art';
 import { stationTerrace, summitFace } from './summit';
 import { observatoryStation } from './observatory';
 import { LANDSCAPES } from './landscape';
@@ -135,7 +137,10 @@ export class Renderer {
     else {
       const far = this.bank.get(th.far);
       const layer=new ScaledSurface(fb,this.scale);
-      if (far) layer.layer(far,farOff,HORIZON-far.h/(far.density??1),false);
+      if (far) {
+        const panorama = th.id === 'redwood-pass' ? forestMist(far, bh) : far;
+        layer.layer(panorama,farOff,HORIZON-far.h/(far.density??1),false);
+      }
       if (th.id==='twilight-bay' && this.race) {
         const stage=this.race.track.stages[4];
         if(stage) {
@@ -320,7 +325,11 @@ export class Renderer {
     // the summit dome. The same obstacles remain at exactly the same width.
     const lowRock=inst.x<0 && s.landscape?.left.summit?.approach && inst.hit>0 &&
       (inst.name.startsWith('night_pine')||inst.name==='dead_tree');
-    const art=lowRock?(s.i%3===0?'summit_rock_a':'summit_rock_c'):alpine?alpineArt(inst,s):facade??inst.name;
+    const forest = s.forkLand ? forestExitArt(inst,s) : inst.name;
+    let art = facade ?? inst.name;
+    if (forest !== inst.name) art = forest;
+    else if (lowRock) art = s.i%3===0 ? 'summit_rock_a' : 'summit_rock_c';
+    else if (alpine) art = alpineArt(inst,s);
     let spr: Spr | undefined;
     let semantic=false;
     if(inst.destinations)spr=this.forkSign(...inst.destinations);
@@ -329,6 +338,10 @@ export class Renderer {
       const f = this.race.track.forks[s.fork];
       spr = f ? this.forkSign(f.left, f.right) : this.bank.get(inst.name);
     } else spr = this.bank.get(art);
+    if (spr && s.theme===7 && art===inst.name && (art==='redwood'||art==='pine'||art==='cabin_lit')) {
+      spr=forestSprite(inst,s,spr,this.bank.get('fern'));
+    }
+    if (spr && (s.theme===7 || forest!==inst.name) && art.startsWith('point_rock_')) spr=forestStone(spr);
     if(spr && art==='observatory_lit' && inst.x<0 && s.landscape?.left.summit?.approach) {
       let station=this.gateCache.get('summit-station');
       if(!station) { station=observatoryStation(spr); this.gateCache.set('summit-station',station); }
@@ -346,7 +359,7 @@ export class Renderer {
     const lamp=lampPose(inst.name,inst.x);
     // Cosmetic substitutes keep the original obstacle width. Both
     // sprites use the same atlas density.
-    const widthRatio = (alpine || lowRock) && inst.hit && art !== inst.name && spr
+    const widthRatio = (alpine || lowRock || forest!==inst.name) && inst.hit && art !== inst.name && spr
       ? (this.bank.get(inst.name)?.w ?? spr.w) / spr.w : 1;
     const scale = inst.scale * widthRatio * (lamp?.size??1) * SPR_S * s.S1 / (spr?.density??1);
     const x = this.fb.w / 2 + (s.cx1 + this.off(s, inst.br) + inst.x * ROAD_W - camX) * s.S1;
@@ -377,8 +390,8 @@ export class Renderer {
       this.fb.rectA(x-w*.79,y-1,w*1.16,h,SHADOW_COL,a);
       this.fb.rectA(x-w*.98,y+h-1,w*.86,Math.max(1,h*.52),SHADOW_COL,a*.78);
       if(palm)this.fb.rectA(x-w*1.32,y+h-1,w*.61,1,SHADOW_COL,a*.71);
-    } else if (dw > 7 && SHADOWED.test(inst.name) && !inst.name.startsWith("cove_village")) {
-      const sw = dw * (inst.name.startsWith("palm") ? 0.34 : 0.66), sh = Math.max(1, Math.round(dw * 0.05));
+    } else if (dw > 7 && SHADOWED.test(forest) && !inst.name.startsWith("cove_village")) {
+      const sw = dw * (forest.startsWith("palm") ? 0.34 : 0.66), sh = Math.max(1, Math.round(dw * 0.05));
       this.fb.rectA(x - sw * 0.62, y - sh + 1, sw, sh, SHADOW_COL, 0.3 * (1 - fogT));
       if (sh > 1) this.fb.rectA(x - sw * 0.45, y - sh, sw * 0.7, 1, SHADOW_COL, 0.2 * (1 - fogT));
     }
@@ -497,10 +510,11 @@ export class Renderer {
     }
     const camX = race.camWorldX;
     this.camX = camX;
-    // Only the visible weather follows the skyline across the snowline.
+    // Visible fog and snow follow the skyline into and out of the pass.
     // The race continues to use its original weather curve for grip.
     const st = this.scenicBlend(race);
-    const rain = race.weatherAmt("rain"), fogW = race.weatherAmt("fog");
+    const rain = race.weatherAmt("rain");
+    const fogW = (st.from===7 ? 1-st.t : 0) + (st.to===7 ? st.t : 0);
     const sandW = st.from===8 && st.to===11 ? 1-st.t : race.weatherAmt("sand");
     const snowW = (st.from===11 ? 1-st.t : 0) + (st.to===11 ? st.t : 0);
     this.rainAmt = rain;
@@ -571,12 +585,12 @@ export class Renderer {
       const d = s.cz1 / (DRAW_DIST * SEG_LEN);
       const fd = Math.max(0, (d - FOG_START) / (1 - FOG_START));
       let fogT = Math.min(1, fd * fd * 1.1);
-      if (thick > 0.01) fogT = Math.max(fogT, thick * Math.min(1, 1 - Math.exp(-d * 7.5)));
+      if (thick > 0.01) fogT = Math.max(fogT, thick * (1 - Math.exp(-d * (7.5 - 2.25 * fogW))));
       // deep in a tunnel things fade into the dark, not into the evening haze
-      // The first summit slopes are still inside the pass's fog bank.
-      // Let the blue silhouettes emerge only as the fog clears.
+      // Both sides of the forest boundary share the fog colour, so the
+      // distant ridges emerge as the fog clears on either exit.
       const haze = s.tunnel ? mix(sth.haze, TUN_DARK, 0.6) :
-        mix(sth.haze, skyHaze, s.theme===14 ? .5+.5*fogW : .5);
+        mix(sth.haze, skyHaze, s.theme===7 || st.from===7 ? 1 : .5);
       this.segment(s, n, sth, fogT, haze, camX, camY, sunX, th);
       if (s.cz1 > PLAYER_Z - SEG_LEN * 0.5) this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, fogT, haze);
       else nearList.push(s);
@@ -596,7 +610,7 @@ export class Renderer {
       const sth = THEMES[s.theme];
       this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, 0, sth.haze, propsNear);
     }
-    this.weather(race, skyHaze, snowW, sandW);
+    this.weather(race, skyHaze, snowW, sandW, fogW);
   }
 
   private scenicBlend(race: Race): Race["stageBlend"] {
@@ -607,18 +621,18 @@ export class Renderer {
     const path = race.track.path, from = path[fork.col], to = path[fork.col+1];
     // After committing to a road, let the sky clear as bare rock appears.
     // Keep the new sky in place until the normal stage blend has caught up.
-    const lead = from===11 ? 218 : to===11 ? 202 : 154;
+    const lead = from===11 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : 154;
     if (offset < -lead || offset >= 230) return race.stageBlend;
-    const tail = from===11 ? 60 : to===11 ? 164 : 230;
+    const tail = from===11 ? 60 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : 230;
     return { from, to, t: smooth((offset+lead)/(lead+tail)) };
   }
 
   // --------------------------------------------------------------- weather
-  private weather(race: Race, haze: Col, snowW: number, sandW: number): void {
+  private weather(race: Race, haze: Col, snowW: number, sandW: number, fogW: number): void {
     const dt = Math.max(0, Math.min(0.05, this.time - this.lastT));
     this.lastT = this.time;
     const dry = 1 - race.tunnelAmt; // no rain, dust or fog inside a tunnel
-    const rain = race.weatherAmt("rain") * dry, fog = race.weatherAmt("fog") * dry, sand = sandW * dry, snow = snowW * dry;
+    const rain = race.weatherAmt("rain") * dry, fog = fogW * dry, sand = sandW * dry, snow = snowW * dry;
     const sp = race.speed / MAX_SPEED;
     if (fog > 0.01) this.fogBanks(fog, haze);
     if (sand > 0.01) this.sandstorm(sand, haze);
@@ -1306,6 +1320,10 @@ export class Renderer {
       q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
     for(let k=5;k>=0;k--) {
+      if(k===0&&a.redwood&&b.redwood&&!a.plot&&!b.plot) {
+        redwoodFace(a,b,band,st.colors[0]);
+        continue;
+      }
       if(k===2&&a.summit&&b.summit&&(a.summit.crag>0||b.summit.crag>0)&&!a.plot&&!b.plot) {
         summitFace(a.summit,b.summit,band,st.colors[k]);
         continue;

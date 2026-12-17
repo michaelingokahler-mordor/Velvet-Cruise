@@ -513,11 +513,14 @@ class Road {
       // Sample the destination shoreline without consulting the planned exit.
       const coast = THEMES[fork.left].side !== 'land' ? THEMES[fork.left] : THEMES[fork.right];
       yield* dressFork(segs, fork, beachWidth(coast, .5 + .5 * Math.sin(wallPhaseAt(fork.end)), waveAt(fork.end)));
-      let i=fork.start-125;
+      // The advance sign belongs in a gap between the last tall trunks,
+      // clear of the vineyard rows and of the redwoods ahead of the split.
+      const vineyard = fork.right === 7, redwood = segs[fork.start].theme === 7;
+      let i=fork.start-(redwood ? 109 : vineyard ? 105 : 125);
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
       const s=segs[i],g=s.cove??s.bluffs??s.landscape?.left;
-      const x=Math.max(3.2,s.wallOff+1.2)*ROAD_W;
+      const x=(redwood ? 4 : vineyard ? 3.7 : Math.max(3.2,s.wallOff+1.2))*ROAD_W;
       let y=0;
       if(g)for(let k=1;k<g.points.length;k++)if(x<=g.points[k].x){const a=g.points[k-1],b=g.points[k];y=a.h+(b.h-a.h)*(x-a.x)/(b.x-a.x);break;}
       // Empty segments share EMPTY; never append cosmetic signs to that array.

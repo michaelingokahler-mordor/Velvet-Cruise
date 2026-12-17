@@ -51,7 +51,10 @@ function arm(s: Seg, node: number, t: number, rise: number): ForkArm {
   const snow=s.theme===11 ? 1-t : node===11 ? t : undefined;
   // A belt of exposed stone separates the snow line from the valley below.
   const rock=snow===undefined?0:4*snow*(1-snow);
-  const base=mix(ground(s.theme, stripe),ground(node,stripe),t);
+  // The verge turns green before the first conifers. Road markings, the
+  // adjacent exit and the shared approach keep their original blend.
+  const groundT = node === 7 ? smooth((t - .05) / .75) : t;
+  const base=mix(ground(s.theme, stripe),ground(node,stripe),groundT);
   const soil=rock?mix(base,rgb(0x93929a),rock*.62):base;
   const seed = 1200 + node * 3;
   const swell = vnoise(s.i / 38, seed);
@@ -89,6 +92,72 @@ function plant(segs: Seg[], i: number, br: -1 | 1, inner: boolean, name: string,
   s.sprites = [...s.sprites, { name, x, y, br, hit: 0, scale: PROP_INFO[name].scale * size, flip: cellRand(i, 910) < .5 }];
 }
 
+// Compose each Redwood arm in its own coordinates. Offsets run from the
+// gate to the join, regardless of which road is currently being prepared.
+function redwoodGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
+  const src = segs[f.start].theme, dst = br < 0 ? f.left : f.right;
+  const put = (offset: number, name: string, dist: number, size = 1) =>
+    plant(segs, f.gate + offset, br, inner, name, dist, size);
+  // The median has a flat shelf from 2.1 to 3.55 road half-widths.
+  // On the outside keep new groups beyond the existing collision objects.
+  const stand = (offset: number, tree: string, size: number, understory = 'fern') => {
+    put(offset - 7, understory, inner ? 2.43 : 2.84, .92);
+    put(offset, tree, inner ? 2.89 : 3.68, size);
+  };
+  if (dst === 7) {
+    const coast = src === 2;
+    if (inner) {
+      stand(coast ? 32 : 46, coast ? 'palm_c' : 'olive', .84, coast ? 'bush_b' : 'bush_e');
+      put(78, coast ? 'cove_rock_c' : 'cove_rock_b', 2.68, .84);
+      put(94, 'bush_f', 2.46, 1.12);
+      put(112, 'fern', 2.95, .88);
+      stand(coast ? 162 : 141, 'pine', .77);
+      stand(coast ? 201 : 185, 'redwood', 1.03);
+      put(216, 'log', 2.64, .89);
+    } else {
+      put(32, coast ? 'bush_b' : 'bush_e', 3.12);
+      put(87, 'rock_b', 3.34, .94);
+      put(119, 'fern', 3.04, 1.1);
+      stand(coast ? 181 : 166, 'redwood', .88);
+      put(coast ? 190 : 178, 'pine', 4.42, .69);
+      put(210, 'bush_f', 3.26);
+    }
+  } else if (dst === 13) {
+    if (inner) {
+      stand(42, 'pine', .82);
+      put(76, 'fern', 2.47);
+      put(84, 'log', 2.88, .78);
+      // The inlet opens on this shoulder. Keep its long view free of trunks.
+      for (const [offset, name] of [[143, 'reeds'], [177, 'lake_rock'], [206, 'reeds']] as const) {
+        put(offset, name, segs[f.gate + offset].forkLand!.shore - .2, .82);
+      }
+    } else {
+      put(28, 'rock_b', 3.02);
+      stand(64, 'redwood', .91);
+      stand(129, 'birch', .89, 'bush_f');
+      put(142, 'birch', 4.49, .72);
+      stand(192, 'lake_spruce', .94);
+    }
+  } else {
+    // On the summit road let the forest give way to a view of the ridge.
+    if (inner) {
+      stand(33, 'redwood', .89);
+      put(52, 'fern', 2.53);
+      put(102, 'rock_b', 2.78, .85);
+      put(139, 'bush_f', 2.56);
+      stand(185, 'night_pine_b', .86, 'bush_f');
+      put(199, 'summit_rock_c', 2.76, .77);
+    } else {
+      put(26, 'log', 3.23, .79);
+      stand(74, 'pine', .84);
+      put(116, 'bush_f', 3.06, 1.12);
+      stand(151, 'night_pine_d', .94, 'bush_a');
+      put(163, 'night_pine_c', 4.11, .71);
+      put(214, 'summit_rock_a', 3.34, .74);
+    }
+  }
+}
+
 function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   const src = segs[f.start].theme, dst = br < 0 ? f.left : f.right;
   if (!inner && br > 0 && THEMES[src].side !== 'land') return; // open beach
@@ -97,10 +166,16 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   // Low planting frames the approach without hiding the two destination icons.
   if (!inner && THEMES[src].wall !== 'sound') {
     const plants = LANDSCAPES[src] ?? SPECIAL[src];
-    plant(segs, f.nose - 37, br, false, plants.shrubs[0], 1.91, .88);
-    plant(segs, f.nose + 18, br, false, plants.trees[0], 3.18, .95);
-    plant(segs, f.nose + 25, br, false, plants.stones[0], 2.26, .92);
+    if (src === 7 && br > 0) {
+      plant(segs, f.nose - 29, br, false, 'bush_f', 2.35, .91);
+      plant(segs, f.nose + 9, br, false, 'log', 2.85, .87);
+    } else {
+      plant(segs, f.nose - 37, br, false, plants.shrubs[0], 1.91, .88);
+      plant(segs, f.nose + 18, br, false, plants.trees[0], 3.18, .95);
+      plant(segs, f.nose + 25, br, false, plants.stones[0], 2.26, .92);
+    }
   }
+  if (src === 7 || dst === 7) return redwoodGroves(segs, f, br, inner);
   for (let k = 0; k < 6; k++) {
     const i = f.gate + 26 + k * 35 + Math.floor(cellRand(k, seed) * 13);
     const s = segs[i], t = s.forkLand!.blend;
