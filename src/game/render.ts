@@ -9,7 +9,9 @@ import { THEMES, Theme, OVERHEAD } from "./themes";
 import type { Seg, SprInst } from "./track";
 import { TUN_H, TUN_W, PORTAL_W, PORTAL_H } from "./track";
 import type { Race, Car } from "./race";
-import type { CovePoint } from "./cove";
+import { coveHeight, type CovePoint } from "./cove";
+import { vineyardFace } from './vineyard';
+import { vineyardExit, vineyardSky, vineyardSprite } from './vineyard-art';
 import { smooth, type ForkArm } from './fork-scenery';
 import { headlands, bayFront } from './coast-backdrop';
 import { alpineArt, snowFace } from './snowcap';
@@ -110,7 +112,7 @@ export class Renderer {
   // ---------------------------------------------------------------- backdrop
   private background(fb: FB, th: Theme, skyOff: number, farOff: number, sunScreenX: number): void {
     const sky = this.bank.get(th.sky);
-    if (sky) new ScaledSurface(fb, this.scale).layer(sky, skyOff, 0, true);
+    if (sky) new ScaledSurface(fb, this.scale).layer(th.id==='vineyard-valley'?vineyardSky(sky):sky, skyOff, 0, true);
     else {
       const g = th.skyGrad;
       for (let y = 0; y < this.horizon; y++) {
@@ -338,6 +340,11 @@ export class Renderer {
       const f = this.race.track.forks[s.fork];
       spr = f ? this.forkSign(f.left, f.right) : this.bank.get(inst.name);
     } else spr = this.bank.get(art);
+    const vineyard=s.theme===6?(inst.x>0?s.landscape?.right:s.landscape?.left):undefined;
+    const field=vineyard?.vineyard;
+    const farm=field&&art===inst.name&&!gateLabel&&!inst.destinations&&art!=='fork_sign';
+    if(farm)spr=vineyardSprite(inst,field,this.bank,this.time,this.scale);
+    else if(field&&inst.name==='vines'&&spr&&art!==inst.name)spr=vineyardExit(spr,art,field.z);
     if (spr && s.theme===7 && art===inst.name && (art==='redwood'||art==='pine'||art==='cabin_lit')) {
       spr=forestSprite(inst,s,spr,this.bank.get('fern'));
     }
@@ -359,11 +366,19 @@ export class Renderer {
     const lamp=lampPose(inst.name,inst.x);
     // Cosmetic substitutes keep the original obstacle width. Both
     // sprites use the same atlas density.
-    const widthRatio = (alpine || lowRock || forest!==inst.name) && inst.hit && art !== inst.name && spr
-      ? (this.bank.get(inst.name)?.w ?? spr.w) / spr.w : 1;
+    let widthRatio=1;
+    if(inst.hit&&spr) {
+      if(field&&(inst.name==='vines'||inst.name==='winery')) {
+        widthRatio=2*inst.hit*ROAD_W*(spr.density??1)/(inst.scale*SPR_S*spr.w);
+      } else if(farm||art!==inst.name&&(alpine||lowRock||forest!==inst.name)){
+        widthRatio=(this.bank.get(inst.name)?.w??spr.w)/spr.w;
+      }
+    }
     const scale = inst.scale * widthRatio * (lamp?.size??1) * SPR_S * s.S1 / (spr?.density??1);
     const x = this.fb.w / 2 + (s.cx1 + this.off(s, inst.br) + inst.x * ROAD_W - camX) * s.S1;
-    const y = this.horizon + (camY - s.y1 - inst.y) * s.S1;
+    const ground=vineyard&&inst.hit&&inst.name==='vines'&&!s.forkLand
+      ? coveHeight(vineyard,Math.abs(inst.x)*ROAD_W):inst.y;
+    const y = this.horizon + (camY - s.y1 - ground) * s.S1;
     if (!spr) {
       // placeholder while art loads
       const w = 30 * scale, h = 50 * scale;
@@ -376,7 +391,9 @@ export class Renderer {
     if (inst.y > 0 && dw < 5) return;
     if (dw < 10 && inst.name.startsWith("cove_tuft")) return;   // grass groups are details: they vanish before they turn into specks
     // a soft contact shadow ties vegetation, rocks and houses to the ground (the sun is ahead-right, so it falls left)
-    if(s.theme===11 && dw>7 && SHADOWED.test(art) && !art.startsWith('snow_drift')) {
+    if(field&&inst.name==='vineyard_tractor') {
+      this.fb.rectA(x-dw*.48,y-1,dw*.9,Math.max(1,dw*.031),SHADOW_COL,.45*(1-fogT));
+    } else if(s.theme===11 && dw>7 && SHADOWED.test(art) && !art.startsWith('snow_drift')) {
       // Broken contact shadow with a blue penumbra, away from the warm sky.
       const tree=/pine|fir|spruce|larch/.test(art), w=dw*(tree ? .62 : .9);
       const h=Math.max(1,Math.round(dw*.055)), alpha=(1-fogT)*.26;
@@ -407,7 +424,8 @@ export class Renderer {
     let sp = spr, sc = scale;
     while (sp.mip && sc < 0.6) { sp = sp.mip; sc *= 2; }
     const shrub=s.theme===14&&inst.name.startsWith('bush');
-    this.fb.blit(sp, x, y, sc, { flip: semantic?false:lamp?.flip??inst.flip, tr: tint[0]*(shrub ? .7 : 1), tg: tint[1]*(shrub ? .65 : 1), tb: tint[2], fog: fogT, fogCol: haze });
+    const flip=farm&&inst.hit&&inst.name==='vines'?inst.x<0:lamp?.flip??inst.flip;
+    this.fb.blit(sp, x, y, sc, { flip: semantic?false:flip, tr: tint[0]*(shrub ? .7 : 1), tg: tint[1]*(shrub ? .65 : 1), tb: tint[2], fog: fogT, fogCol: haze });
   }
 
   /**
@@ -621,9 +639,9 @@ export class Renderer {
     const path = race.track.path, from = path[fork.col], to = path[fork.col+1];
     // After committing to a road, let the sky clear as bare rock appears.
     // Keep the new sky in place until the normal stage blend has caught up.
-    const lead = from===11 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : 154;
+    const lead = from===11 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : from===1&&to===6 ? 184 : 154;
     if (offset < -lead || offset >= 230) return race.stageBlend;
-    const tail = from===11 ? 60 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : 230;
+    const tail = from===11 ? 60 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : from===1&&to===6 ? 194 : 230;
     return { from, to, t: smooth((offset+lead)/(lead+tail)) };
   }
 
@@ -1334,6 +1352,10 @@ export class Renderer {
       }
       const face=k===0&&(a.cutting>.1||b.cutting>.1);
       band(k,0,1,0,1,face?st.rock[1]:st.colors[k]);
+      if(k>=1&&k<=3&&a.vineyard?.field&&b.vineyard&&!a.plot&&!b.plot) {
+        vineyardFace(a.vineyard,b.vineyard,k,band,(a.points[k+1].x-a.points[k].x)*s.S1>24);
+        continue;
+      }
       // Large irregular patches, with long quiet intervals between them.
       if(k>0&&k<5) {
         const seed=s.theme*17+k*7+(right?211:0),cell=Math.floor(s.i/44),t=s.i-cell*44;

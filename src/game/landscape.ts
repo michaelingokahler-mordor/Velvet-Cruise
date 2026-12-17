@@ -3,6 +3,7 @@
 import { rgb, type Col } from '../core/fb';
 import { carveSnow, type SnowSection } from './snowcap';
 import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
+import { carveVineyard, dressVineyard, type VineyardSection } from './vineyard';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -46,7 +47,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -116,6 +117,10 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if ((i-first)%96===0) yield;
       s.landscape={left:section(s,first,end,st,false)};
       if(st.both)s.landscape.right=section(s,first,end,st,true);
+      if(node===6) {
+        carveVineyard(s.landscape.left,i-first,false);
+        carveVineyard(s.landscape.right!,i-first,true);
+      }
       if(node===7) {
         carveRedwood(s.landscape.left,i-first,false);
         carveRedwood(s.landscape.right!,i-first,true);
@@ -150,7 +155,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     // Irregular groups separated by genuinely quiet ground. A few tall stems
     // frame the road, most trees belong to the broad middle ground.
     if(node===14)yield* summitGroves(segs,first,end,goal,st,add);
-    else if(node!==7)for(let k=0,base=first+90;base<end-100;k++,base=first+90+k*124) {
+    else if(node!==7&&node!==6)for(let k=0,base=first+90;base<end-100;k++,base=first+90+k*124) {
       const m=base+Math.floor(cellRand(k,node+820)*25);
       if(!clear(m,30))continue;
       for(const right of st.both?[false,true]:[false]) {
@@ -169,7 +174,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     // An independent layer occupies the rising middle slopes, rather than
     // reusing only the first bank beside the road. Groups leave real gaps.
     const groveStep=[3,11,13].includes(node)?53:78;
-    if([3,4,6,9,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
+    if([3,4,9,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
       const m=base+Math.floor(cellRand(k,node+840)*25);
       if(!clear(m,24)||cellRand(k,node+841)<.19)continue;
       for(const right of st.both?[false,true]:[false]) {
@@ -229,20 +234,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       plot(base+64,['cove_villa_a','palm_b'],false,4.2,3);
       plot(base+135,[k%2?'house_lit':'cove_villa_tower_lit','bush_c'],false,3.55,2);
     }
-    if(node===6)for(let k=0;k<5;k++) {
-      plot(first+330+k*1200,['winery',k%2?'windmill':'olive','barrels'],k%2===1,2.2);
-      // Middle-ground vineyard blocks. Within a parcel rows share one direction;
-      // paths and gaps separate blocks instead of an endless five-row fence.
-      const base=first+210+k*1200;
-      for(let j=0;j<70;j+=12)for(let row=0;row<3;row++)if(clear(base+j,2)) {
-        const g=ground(base+j)!,x=g.points[1].x+1600+row*1500+j*18;
-        add(base+j,'vines',x,1.65,false);
-      }
-    }
-    if(node===6)for(let k=0;k<46;k++) {
-      if(k%4===0)yield;
-      plot(first+390+k*140,[k%3===1?'cove_villa_a':'winery','olive','barrels'],k%2===0,3.25,k%3===0?3:2);
-    }
+    if(node===6)yield* dressVineyard(segs,first,end,add,plot);
     if(node===2)for(let k=0;k<7;k++) {
       yield;
       plot(first+380+k*980,[k%2?'shack_lagoon':'shack_veranda','palm_c','surfboards'],false,2.45,1,true);

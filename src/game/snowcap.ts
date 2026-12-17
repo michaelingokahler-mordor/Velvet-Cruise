@@ -108,6 +108,14 @@ export function alpineArt(p:SprInst,s:Seg):string {
       if(name==='desert_bush'||name==='tumbleweed')return 'snow_lip';
       if(name==='saguaro'||name==='cypress_tall')return 'snow_pine';
       if(name==='olive')return 'snow_fir';
+      if(name==='vines'&&s.theme===6) {
+        // The last wall ends at a rocky shoulder. One timber stack marks
+        // the snowline before the low drifts merge into the spruce stand.
+        if(cover<.49)return 'rock_b';
+        if(cover<.62)return 'snow_rock';
+        if(cover<.69&&Math.abs(p.x)<2.1)return 'snow_log';
+        return cellRand(Math.floor(s.i/9),954)>.66?'snow_drift':'snow_lip';
+      }
       if(name==='vines')return 'snow_log';
       if(name==='haybale'||name==='barrels')return 'snow_woodpile';
     }
