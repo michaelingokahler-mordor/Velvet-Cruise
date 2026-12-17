@@ -319,11 +319,8 @@ export const THEMES: Theme[] = [
     wallTop: [c(0x5a3a40), c(0x54363c)],
     railBeam: c(0xf0e0e0), railShade: c(0xa89098), railPost: c(0x806870),
     tint: [1.02, 0.86, 0.86],
-    landProps: [["dead_tree", 3], ["rock_dark", 3], ["skull_post", 1.5], ["wreck", 0.4], ["pump_windmill", 0.5]],
-    topProps: [],
-    seaProps: [],
-    rightProps: [["dead_tree", 2.5], ["rock_dark", 2.5], ["skull_post", 1.2], ["wreck", 0.5], ["pump_windmill", 0.6]],
-    rhythm: [{ name: "tele_pole", every: 18, x: [1.62] }],
+    // The dry washes, pump line and wrecks are placed together in dressValley.
+    landProps: [], topProps: [], seaProps: [],
     side: "land", landH: c(0xd8b8b0), landN: c(0xb89a8a), wallR: "none",
     weather: "heat", dark: 0.22, icon: "icon_valley",
     shape: { twist: 0.6, hills: 0.7, straights: 0.5 },

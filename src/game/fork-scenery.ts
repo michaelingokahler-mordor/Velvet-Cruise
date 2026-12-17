@@ -4,6 +4,7 @@ import { mix, rgb, type Col } from '../core/fb';
 import { ROAD_W } from './config';
 import { coveHeight } from './cove';
 import { LANDSCAPES } from './landscape';
+import { valleyFork } from './valley';
 import { cellRand, vnoise } from './terrain';
 import { PROP_INFO, THEMES } from './themes';
 import type { Fork, Seg } from './track';
@@ -89,7 +90,8 @@ function plant(segs: Seg[], i: number, br: -1 | 1, inner: boolean, name: string,
   const x = (inner ? -br : br) * dist;
   const y = inner ? bank.shelf : outside ? coveHeight(outside, dist * ROAD_W) : 0;
   // Stable depth order, even on segments whose original sprites share EMPTY.
-  s.sprites = [...s.sprites, { name, x, y, br, hit: 0, scale: PROP_INFO[name].scale * size, flip: cellRand(i, 910) < .5 }];
+  const flip=!name.startsWith('sign_')&&cellRand(i,910)<.5;
+  s.sprites = [...s.sprites, { name, x, y, br, hit: 0, scale: PROP_INFO[name].scale * size, flip }];
 }
 
 // Compose each Redwood arm in its own coordinates. Offsets run from the
@@ -163,6 +165,56 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   if (!inner && br > 0 && THEMES[src].side !== 'land') return; // open beach
   const lakeSide = br === (inner ? -1 : 1) && THEMES[dst].noRail;
   const seed = 1401 + 17 * dst + (inner ? 0 : 7);
+  // Both roads from the desert start with a right bend. The chevrons
+  // face the same direction but stand on the left verge of each arm.
+  if(src===8&&dst===11&&inner){
+    for(const d of [188,228])plant(segs,f.gate+d,br,true,'sign_right',1.75,1);
+  }
+  if(dst===9||src===9) {
+    const put=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,inner,name,x,scale);
+    if(dst===9) {
+      if(inner) {
+        put(39,'desert_bush',2.45,.95);
+        put(86,'red_rock',2.84,.77);
+        put(143,'rock_dark',2.47,.85);
+        put(191,'dead_tree',2.67,.85);
+      }else{
+        put(188,'sign_right',1.75,1);
+        put(228,'sign_right',1.75,1);
+        put(22,'cactus',2.87,.88);
+        put(74,'red_rock',3.24,1.34);
+        put(81,'desert_bush',2.86,1.13);
+        put(154,'rock_dark',3.31,1.08);
+        put(200,'desert_bush',2.95,.76);
+      }
+    }else if(dst===10) {
+      if(inner){
+        put(213,'sign_left',1.75,1);
+        put(39,'desert_bush',2.64,.95);
+        put(92,'rock_dark',2.94,.97);
+        put(155,'city_lamp_lit',2.63,.88);
+        put(191,'neon_palm_lit',2.73,.88);
+      }else{
+        put(21,'rock_dark',3.42,.97);
+        put(168,'city_lamp_lit',2.76,.86);
+        put(196,'neon_palm_lit',3.25,.84);
+        put(218,'city_lamp_lit',2.76,.94);
+      }
+    }else if(inner) {
+      put(30,'rock_dark',2.76,.85);
+      put(96,'desert_bush',2.56,.86);
+      put(142,'red_rock',2.82,.97);
+      put(182,'saguaro',2.75,.91);
+      put(213,'gas_lamp_lit',2.42,.87);
+    }else{
+      put(29,'desert_bush',2.9,.9);
+      put(48,'red_rock',3.29,.89);
+      put(178,'barrels',3.36,.91);
+      put(197,'saguaro',3.29,.89);
+      put(212,'gas_lamp_lit',2.61,.85);
+    }
+    return;
+  }
   // Low planting frames the approach without hiding the two destination icons.
   if (!inner && THEMES[src].wall !== 'sound') {
     const plants = LANDSCAPES[src] ?? SPECIAL[src];
@@ -278,6 +330,10 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
   if (!inland) {
     yield;
     shelterBeach(segs, f);
+  }
+  if(f.left===9||f.left===10){
+    yield;
+    valleyFork(segs,f);
   }
   for (const br of [-1, 1] as const) {
     yield;

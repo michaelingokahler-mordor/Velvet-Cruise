@@ -11,6 +11,11 @@ import { TUN_H, TUN_W, PORTAL_W, PORTAL_H } from "./track";
 import type { Race, Car } from "./race";
 import { coveHeight, type CovePoint } from "./cove";
 import { vineyardFace } from './vineyard';
+import { valleyFace } from './valley-ground';
+import { valleySite } from './valley-sites';
+import { valleySky, valleyHorizon } from './valley-horizon';
+import { towArt } from './valley-tow';
+import { outcropArt } from './valley-outcrops';
 import { lowLamp } from './thunder';
 import { radarArt } from './thunder-radar-art';
 import { RadarPrint } from './thunder-photo';
@@ -118,7 +123,8 @@ export class Renderer {
   // ---------------------------------------------------------------- backdrop
   private background(fb: FB, th: Theme, skyOff: number, farOff: number, sunScreenX: number): void {
     const sky = this.bank.get(th.sky);
-    if (sky) new ScaledSurface(fb, this.scale).layer(th.id==='vineyard-valley'?vineyardSky(sky):sky, skyOff, 0, true);
+    if (sky) new ScaledSurface(fb, this.scale).layer(th.id==='vineyard-valley'?vineyardSky(sky)
+      : th.id==='death-valley'?valleySky(sky):sky, skyOff, 0, true);
     else {
       const g = th.skyGrad;
       for (let y = 0; y < this.horizon; y++) {
@@ -147,6 +153,7 @@ export class Renderer {
       const layer=new ScaledSurface(fb,this.scale);
       if (far) {
         const panorama = th.id === 'redwood-pass' ? forestMist(far, bh)
+          : th.id === 'death-valley' ? valleyHorizon(far)
           : th.id === 'thunder-highway' ? harbourHorizon(far) : far;
         layer.layer(panorama,farOff,HORIZON-far.h/(far.density??1),false);
       }
@@ -905,6 +912,16 @@ export class Renderer {
   private segSprites(s: Seg, cars: Car[] | undefined, camX: number, camY: number, camZ: number, tint: number[], fogT: number, haze: Col, props = true): void {
     if (this.boatZ >= s.i * SEG_LEN && this.boatZ < (s.i + 1) * SEG_LEN && !s.tunnel) this.sailboat(s, camX, camY, camZ, fogT, haze);
     const sp = s.sprites;
+    if(props&&s.valleySite) {
+      const {kind,x,y,scale,br}=s.valleySite;
+      const center=this.fb.w/2+(s.cx1+this.off(s,br)+x*ROAD_W-camX)*s.S1;
+      const base=this.horizon+(camY-s.y1-y)*s.S1;
+      let art=kind==='tow'?towArt(this.scale,Math.floor(this.time*5)%2===0):
+        kind==='fin'||kind==='spire'||kind==='ledge'?outcropArt(kind,this.scale):valleySite(kind,this.scale);
+      let size=scale*SPR_S*s.S1/this.scale;
+      while(art.mip&&size<.6){art=art.mip;size*=2;}
+      this.fb.blit(art,center,base,size,{tr:tint[0],tg:tint[1],tb:tint[2],fog:fogT,fogCol:haze});
+    }
     if(props&&s.highway&&(s.highway.site||s.highway.tower===0||s.highway.feeder!==undefined))
       highwayStructures(this.fb,this.bank,s,this.scale,tint,fogT,haze);
     let over = false;
@@ -1360,6 +1377,10 @@ export class Renderer {
       q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
     for(let k=5;k>=0;k--) {
+      if(a.valley&&b.valley) {
+        valleyFace(a,b,k,(a.points[k+1].x-a.points[k].x)*s.S1,band);
+        continue;
+      }
       if(k===0&&a.redwood&&b.redwood&&!a.plot&&!b.plot) {
         redwoodFace(a,b,band,st.colors[0]);
         continue;

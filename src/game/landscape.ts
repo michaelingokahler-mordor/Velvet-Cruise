@@ -5,6 +5,7 @@ import { carveSnow, type SnowSection } from './snowcap';
 import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
 import { carveVineyard, dressVineyard, type VineyardSection } from './vineyard';
 import { dressHighway } from './thunder';
+import { carveValley, dressValley, type ValleySurface } from './valley';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -48,7 +49,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; valley?:ValleySurface }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -119,6 +120,10 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if ((i-first)%96===0) yield;
       s.landscape={left:section(s,first,end,st,false)};
       if(st.both)s.landscape.right=section(s,first,end,st,true);
+      if(node===9) {
+        carveValley(s.landscape.left,i-first,end-first,false);
+        carveValley(s.landscape.right!,i-first,end-first,true);
+      }
       if(node===6) {
         carveVineyard(s.landscape.left,i-first,false);
         carveVineyard(s.landscape.right!,i-first,true);
@@ -137,6 +142,11 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(node===13)s.sprites=s.sprites.map(p=>p.name==='sea_stack'?{...p,name:'lake_rock',scale:2.1}:p);
     }
     yield;
+    if(node===9) {
+      yield* dressValley(segs,first,end);
+      first=end;
+      continue;
+    }
     const ground=(i:number,right=false)=>right?segs[i].landscape?.right:segs[i].landscape?.left;
     // Site searches can test hundreds of neighbouring windows per plot.
     // Scan in place instead of allocating a segment array for each attempt.
@@ -176,14 +186,14 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     // An independent layer occupies the rising middle slopes, rather than
     // reusing only the first bank beside the road. Groups leave real gaps.
     const groveStep=[3,11,13].includes(node)?53:78;
-    if([3,4,9,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
+    if([3,4,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
       const m=base+Math.floor(cellRand(k,node+840)*25);
       if(!clear(m,24)||cellRand(k,node+841)<.19)continue;
       for(const right of st.both?[false,true]:[false]) {
         if(node===11&&vnoise(m/210,right?954:953)<.38)continue;
         const g=ground(m,right)!,band=k%3===0?3:2;
         const x=g.points[band].x+500+cellRand(k,node+842)*2100;
-        const size=node===9?3.4:5.2;
+        const size=5.2;
         add(m,st.trees[k%st.trees.length],x,size,right,k%2===0);
         if(node===11&&k%3===0) {
           add(m+17,'snow_fir',x+1050,3.8,right,true);
@@ -191,7 +201,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         }
         if(k%3!==1)add(m+9,st.trees[(k+1)%st.trees.length],x+1600,size*.76,right);
         add(m-8,st.shrubs[k%st.shrubs.length],x-700,3.1,right,true);
-        if(k%2===0)add(m+18,st.stones[k%st.stones.length],x+700,node===9?4.4:3.8,right);
+        if(k%2===0)add(m+18,st.stones[k%st.stones.length],x+700,3.8,right);
       }
     }
     const plot=(target:number,names:string[],right=false,scale=2.15,band=1,street=false,footprint=0)=>{

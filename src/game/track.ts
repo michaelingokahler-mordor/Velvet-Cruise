@@ -12,6 +12,7 @@ import { dressCove, type CoveSection } from "./cove";
 import { dressBluffs, type BluffSection } from "./bluffs";
 import { dressLandscape, type Landscape } from "./landscape";
 import type { HighwaySection } from "./thunder";
+import type { ValleyStop } from './valley';
 import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
@@ -62,6 +63,7 @@ export interface Seg {
   /** Cosmetic closed ground for the remaining natural stages. */
   landscape?: Landscape;
   highway?: HighwaySection;
+  valleySite?: ValleyStop;
   forkLand?: ForkScenery;
   wallH: number;     // land-side (left) wall height at the near edge
   wallOff: number;   // land-side wall distance (road half-widths)
@@ -520,7 +522,8 @@ class Road {
       const vineyard = fork.right === 7, redwood = segs[fork.start].theme === 7;
       // Thunder's low verge opens at the end of the bridge. Pass the sign
       // before the choice panel opens 240 segments ahead of the split.
-      let i=fork.start-(segs[fork.start].highway ? 285 : redwood ? 109 : vineyard ? 105 : 125);
+      const early=segs[fork.start].highway || fork.left===9 || fork.left===10;
+      let i=fork.start-(early ? 285 : redwood ? 109 : vineyard ? 105 : 125);
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
       const s=segs[i],g=s.cove??s.bluffs??s.landscape?.left;
@@ -950,6 +953,9 @@ class Road {
         for (let k = 1; k <= 3; k++) {
           const s = segs[i - 40 * k + 20];
           if (!s || s.i < from || s.tunnel) continue;
+          // Incoming valley and city warnings belong to a specific arm.
+          // They are placed in dressFork even when that arm is not preselected.
+          if (s.fork>=0 && (s.theme===8 || s.theme===9) && s.theme!==segs[i].theme) continue;
           if (c < 0) this.prop(s, "sign_left", this.clearance("sign_left", roadEdge));
           else this.prop(s, "sign_right", -this.clearance("sign_right", roadEdge));
         }
