@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {createRequire} from 'node:module';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {PNG} from 'pngjs';
 
 const out=resolve('output/web-demo-e/tests');mkdirSync(out,{recursive:true});
 const modules=['core/fb','game/edition','game/routes','game/track','game/race','game/difficulty','game/coursemap','game/cars','game/badges','game/rules','game/arcade','platform/services'];
@@ -29,21 +30,28 @@ const fullPaths=[];function visit(p){const next=full.NEXT[p.at(-1)];if(next.leng
 assert.equal(fullPaths.length,16);
 for(const p of fullPaths){const t=new full.Track(p);assert.deepEqual(t.path,p);assert.equal(t.forks.length,4);}
 const map=new demo.CourseMap();
+const layout = JSON.parse(readFileSync('assets/bg/course_map.json', 'utf8'));
+const art = PNG.sync.read(readFileSync('assets/bg/course_map.png'));
+const paintedMap = { w: art.width, h: art.height, data: new Uint32Array(art.data.buffer, art.data.byteOffset, art.width * art.height) };
+const bank = { get: name => name === 'course_map' ? paintedMap : undefined };
+map.load(layout);
+const paintedFb = new demo.FB();
+map.draw(paintedFb, bank, 0, [], 0, 0);
+const scenery = 90 * art.width;
+assert.ok(paintedFb.data.subarray(scenery, scenery + 24).every((pixel, x) => pixel === paintedMap.data[scenery + x]), 'the demo displays the painted map');
+for (const [id, point] of Object.entries(layout.nodes)) {
+  assert.equal(map.hit(...point), expected.includes(Number(id)) ? Number(id) : -1, 'selectable painted stage ' + id);
+}
+map.draw(paintedFb, bank, 0, expected, expected.length - 1, -1);
+for (const n of expected) {
+  const [x, y] = layout.nodes[n];
+  assert.equal(paintedFb.data[y * paintedFb.w + x], demo.rgb(0xffb0a0), 'visited marker at painted stage ' + n);
+}
 for(let i=0;i<20;i++){map.move(1,0);assert.ok(expected.includes(map.sel));}
 assert.equal(map.sel,4);
 for(let i=0;i<20;i++){map.move(0,-1);assert.ok(expected.includes(map.sel));}
 assert.equal(map.sel,0);
 for(const n of expected){const [x,y]=map.node(n);assert.equal(map.hit(x,y),n);}
-
-// Only the browsing map owns the hint line. Results draw their own blinking prompt.
-const fb = new demo.FB();
-function hintColors(path) {
-  map.draw(fb, {get() {}}, 0, path, Math.max(0, path.length - 1), path.length ? -1 : map.sel);
-  return new Set(fb.data.subarray(138 * fb.w, 149 * fb.w)).size;
-}
-assert.ok(hintColors([]) > 1, 'show the route hint when browsing');
-assert.equal(hintColors([0]), 1, 'reserve the prompt line after a first-stage timeout');
-assert.equal(hintColors(expected), 1, 'reserve the prompt line at the finish');
 
 const goal = 'goal-e';
 assert.deepEqual(demo.CARS.map(car => car.id), ['rosso', 'azure']);

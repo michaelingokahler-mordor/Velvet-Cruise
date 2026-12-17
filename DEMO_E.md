@@ -1,7 +1,9 @@
 # Browser-Demo: Küstenroute bis Ending E
 
 Die Demo enthält die fünf Küstenetappen bis Twilight Bay (Ending E).
-Abzweigungen sind gesperrt. Die Karte und die Streckenrekorde zeigen nur diese fünf Etappen.
+Die Demo zeigt die gemalte Original-Streckenkarte mit allen 15 Etappen und den Zielen A bis E.
+Auf der Karte lassen sich die fünf Küstenetappen auswählen. Nach dem Rennen zeichnet die Demo die gefahrene Strecke auf derselben Karte rot ein.
+Abzweigungen sind gesperrt. Die Streckenrekorde umfassen die fünf Küstenetappen.
 Alle drei Schwierigkeitsstufen bleiben verfügbar.
 Du startest mit dem Rosso Spider und schaltest bei Ziel E den Azure Coast frei.
 Die Abzeichenübersicht zeigt nur Abzeichen, die auf der Küstenroute erreichbar sind.

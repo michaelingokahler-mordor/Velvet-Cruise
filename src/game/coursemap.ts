@@ -31,6 +31,7 @@ function fallback(): MapData {
 }
 
 const RED = rgb(0xff3a2a), RED_D = rgb(0x8a1010), RED_L = rgb(0xffb0a0);
+const MAP_NODES = COLUMN_NODES.flat();
 
 export class CourseMap {
   data: MapData = fallback();
@@ -43,12 +44,10 @@ export class CourseMap {
   }
 
   node(n: number): [number, number] {
-    if (DEMO) return [32 + Math.max(0, COAST_PATH.indexOf(n)) * 58, 104];
     return this.data.nodes[String(n)] ?? fallback().nodes[String(n)];
   }
 
   private edge(a: number, b: number): [number, number][] {
-    if (DEMO) return [this.node(a), this.node(b)];
     return this.data.edges[`${a}-${b}`] ?? [this.node(a), this.node(b)];
   }
 
@@ -90,29 +89,14 @@ export class CourseMap {
    * (in edges, fractional), `hi` = the stage to highlight (blinking marker), or -1.
    */
   draw(fb: DrawSurface, bank: SpriteBank, time: number, path: number[], progress: number, hi: number): void {
-    const bg = DEMO ? undefined : bank.get("course_map");
-    const nodes = DEMO ? COAST_PATH : Array.from({ length: NODE_COUNT }, (_v, n) => n);
+    const bg = bank.get("course_map");
     if (bg) fb.layer(bg, 0, 0, true);
     else {
       fb.clear(rgb(0xd8b888));
-      if (DEMO) {
-        for (let c = 0; c < COAST_PATH.length; c++) {
-          const n = COAST_PATH[c], [x, y] = this.node(n), th = THEMES[n];
-          fb.rect(x - 24, 49, 49, 43, C.ink);
-          for (let row = 0; row < 40; row++) fb.rect(x - 23, 50 + row, 47, 1, row < 22 ? th.skyGrad[Math.min(th.skyGrad.length - 1, Math.floor(row / 5))] : th.groundA);
-          const far = bank.get(th.icon ?? "icon_coast");
-          if (far) fb.blit(far, x, 85, 2);
-          drawText(fb, String(c + 1), x, y + 12, C.ink, { align: "center" });
-          if (c > 0) this.line(fb, this.node(COAST_PATH[c - 1]), [x, y], rgb(0x6a6a74));
-        }
-        // After a run this line belongs to the blinking continue prompt.
-        if (path.length === 0) drawText(fb, t("demo.map_hint"), W / 2, 140, C.ink, { align: "center" });
-      }
-      for (const [k, pts] of DEMO ? [] : Object.entries(this.data.edges)) {
-        void k;
+      for (const pts of Object.values(this.data.edges)) {
         for (let i = 1; i < pts.length; i++) this.line(fb, pts[i - 1], pts[i], rgb(0x6a6a74));
       }
-      for (const n of DEMO ? [] : nodes) {
+      for (const n of MAP_NODES) {
         const [x, y] = this.node(n);
         const ic = bank.get(THEMES[n].icon ?? "icon_coast");
         if (ic) fb.blit(ic, x, y + 8, 1);
@@ -127,7 +111,7 @@ export class CourseMap {
       car = this.route(fb, this.edge(path[i - 1], path[i]), u);
     }
     // checkpoints on every stage, the driven ones in red
-    for (const n of nodes) {
+    for (const n of MAP_NODES) {
       const [x, y] = this.node(n);
       const k = path.indexOf(n);
       const done = k >= 0 && k <= Math.floor(progress + 0.001);
@@ -136,7 +120,7 @@ export class CourseMap {
       fb.rect(x - 1, y - 1, 3, 3, done ? RED_L : rgb(0xc8c0b8));
     }
     // the five goals: a chequered flag on each (the painted map has its own) and its letter A-E
-    for (const g of DEMO ? [COAST_PATH[COAST_PATH.length - 1]] : COLUMN_NODES[COLUMN_NODES.length - 1]) {
+    for (const g of COLUMN_NODES[COLUMN_NODES.length - 1]) {
       const [x, y] = this.node(g);
       if (!bg) {
         fb.rect(x + 3, y - 15, 1, 13, C.ink);
@@ -226,7 +210,7 @@ export class CourseMap {
   /** The stage marker nearest a tap (within reach), or -1. */
   hit(x: number, y: number): number {
     let best = -1, bd = 18 * 18;
-    for (const n of DEMO ? COAST_PATH : Array.from({ length: NODE_COUNT }, (_v, n) => n)) {
+    for (const n of DEMO ? COAST_PATH : MAP_NODES) {
       const [nx, ny] = this.node(n);
       const d = (nx - x) ** 2 + (ny - y) ** 2;
       if (d < bd) { bd = d; best = n; }
