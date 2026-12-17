@@ -4,6 +4,7 @@ import { rgb, type Col } from '../core/fb';
 import { carveSnow, type SnowSection } from './snowcap';
 import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
 import { carveVineyard, dressVineyard, type VineyardSection } from './vineyard';
+import { dressHighway } from './thunder';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -110,6 +111,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(segs[end].gate?.kind==='goal')finish=end;
       end++;
     }
+    if(node===5)yield* dressHighway(segs,first,end);
     if(!st){first=end;continue;}
     const goal=finish??end;
     for(let i=first;i<end;i++) {

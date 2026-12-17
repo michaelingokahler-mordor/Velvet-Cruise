@@ -11,6 +11,7 @@ import { DEMO } from "./edition";
 import { dressCove, type CoveSection } from "./cove";
 import { dressBluffs, type BluffSection } from "./bluffs";
 import { dressLandscape, type Landscape } from "./landscape";
+import type { HighwaySection } from "./thunder";
 import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
@@ -60,6 +61,7 @@ export interface Seg {
   bluffs?: BluffSection;
   /** Cosmetic closed ground for the remaining natural stages. */
   landscape?: Landscape;
+  highway?: HighwaySection;
   forkLand?: ForkScenery;
   wallH: number;     // land-side (left) wall height at the near edge
   wallOff: number;   // land-side wall distance (road half-widths)
@@ -516,7 +518,9 @@ class Road {
       // The advance sign belongs in a gap between the last tall trunks,
       // clear of the vineyard rows and of the redwoods ahead of the split.
       const vineyard = fork.right === 7, redwood = segs[fork.start].theme === 7;
-      let i=fork.start-(redwood ? 109 : vineyard ? 105 : 125);
+      // Thunder's low verge opens at the end of the bridge. Pass the sign
+      // before the choice panel opens 240 segments ahead of the split.
+      let i=fork.start-(segs[fork.start].highway ? 285 : redwood ? 109 : vineyard ? 105 : 125);
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
       const s=segs[i],g=s.cove??s.bluffs??s.landscape?.left;

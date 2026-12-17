@@ -176,6 +176,36 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
     }
   }
   if (src === 7 || dst === 7) return redwoodGroves(segs, f, br, inner);
+  // The harbour approach picks up street lighting before the last palms
+  // disappear. After the highway split leave the median low and plant the
+  // two outer shoulders according to their respective destinations.
+  if(dst===5){
+    if(inner){
+      plant(segs,f.gate+85,br,true,'bush_c',2.52,1.08);
+      plant(segs,f.gate+132,br,true,'hwy_lamp_lit',2.73,.91);
+      plant(segs,f.gate+178,br,true,'bush_f',2.46,1.1);
+      plant(segs,f.gate+207,br,true,'hwy_lamp_lit',2.7,.94);
+    }else{
+      plant(segs,f.gate+72,br,false,'palm_c',3.24,.93);
+      plant(segs,f.gate+131,br,false,'bush_b',2.94,1.12);
+      for(const d of [158,194,222])plant(segs,f.gate+d,br,false,'hwy_lamp_lit',2.81,.94);
+    }
+    return;
+  }
+  if(src===5&&!inner){
+    const verge=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,false,name,x,scale);
+    verge(29,'bush_f',2.93,1.1);
+    if(dst===8){
+      verge(81,'rock_b',3.5,1.3);verge(124,'desert_bush',2.72,1.08);
+      verge(135,'red_rock',3.65,1.18);verge(170,'saguaro',3.12,.84);
+      verge(181,'cactus',3.52,.83);verge(213,'desert_bush',2.82,1.04);
+    }else{
+      verge(83,'bush_c',3.23,1.15);verge(113,'olive',3.51,.91);
+      verge(151,'cypress_tall',3.62,.93);verge(160,'cypress_tall',3.13,.77);
+      verge(196,'olive',3.14,1.12);verge(206,'bush_f',2.94,.97);
+    }
+    return;
+  }
   for (let k = 0; k < 6; k++) {
     const i = f.gate + 26 + k * 35 + Math.floor(cellRand(k, seed) * 13);
     const s = segs[i], t = s.forkLand!.blend;

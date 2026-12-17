@@ -11,6 +11,11 @@ import { TUN_H, TUN_W, PORTAL_W, PORTAL_H } from "./track";
 import type { Race, Car } from "./race";
 import { coveHeight, type CovePoint } from "./cove";
 import { vineyardFace } from './vineyard';
+import { lowLamp } from './thunder';
+import { radarArt } from './thunder-radar-art';
+import { RadarPrint } from './thunder-photo';
+import { harbourHorizon, highwayProp } from './thunder-art';
+import { highwayEdge, highwayStructures, rainSheen } from './thunder-road';
 import { vineyardExit, vineyardSky, vineyardSprite } from './vineyard-art';
 import { smooth, type ForkArm } from './fork-scenery';
 import { headlands, bayFront } from './coast-backdrop';
@@ -76,6 +81,7 @@ export class Renderer {
   private horizon: number;
   private focal: number;
   private gateCache = new Map<string, Spr>();
+  private radarPrint = new RadarPrint();
   private visible: Seg[] = [];
   /** Localised banner text resolver, set by the scene. */
   label: (id: string) => string = (id) => id;
@@ -140,7 +146,8 @@ export class Renderer {
       const far = this.bank.get(th.far);
       const layer=new ScaledSurface(fb,this.scale);
       if (far) {
-        const panorama = th.id === 'redwood-pass' ? forestMist(far, bh) : far;
+        const panorama = th.id === 'redwood-pass' ? forestMist(far, bh)
+          : th.id === 'thunder-highway' ? harbourHorizon(far) : far;
         layer.layer(panorama,farOff,HORIZON-far.h/(far.density??1),false);
       }
       if (th.id==='twilight-bay' && this.race) {
@@ -354,21 +361,30 @@ export class Renderer {
       if(!station) { station=observatoryStation(spr); this.gateCache.set('summit-station',station); }
       spr=station;
     }
-    if(spr) {
+    if(inst.name==='hwy_sign'&&s.highway?.radar){
+      const radar=s.highway.radar;
+      const flash=radar==='camera'&&this.race?.radarPhoto&&this.race.runTime-this.race.radarPhoto.time<.12;
+      spr=radarArt(flash?'flash':radar,this.scale);
+      semantic=true;
+    }else if(spr) {
       const sCurve=(inst.name==='sign_left'&&s.curve>.2)||(inst.name==='sign_right'&&s.curve<-.2);
-      const kind=inst.name==='hwy_sign'?(s.i%400<65?'route':'reflector'):inst.name==='gantry'?'lanes':sCurve?(inst.name==='sign_left'?'s-left':'s-right'):undefined;
+      const kind=inst.name==='hwy_sign'?'route':inst.name==='gantry'&&!s.highway?'lanes':sCurve?(inst.name==='sign_left'?'s-left':'s-right'):undefined;
       if(kind) {
         const key=`navigation|${kind}`;
         let art=this.gateCache.get(key);if(!art){art=navigationArt(spr,kind);this.gateCache.set(key,art);}
         spr=art;semantic=true;
       }
     }
-    const lamp=lampPose(inst.name,inst.x);
+    if(s.highway&&spr&&!inst.destinations&&!gateLabel) {
+      spr=highwayProp(spr,s,inst,this.bank);
+    }
+    const marker=lowLamp(s,inst);
+    const lamp=marker?undefined:lampPose(inst.name,inst.x);
     // Cosmetic substitutes keep the original obstacle width. Both
     // sprites use the same atlas density.
     let widthRatio=1;
     if(inst.hit&&spr) {
-      if(field&&(inst.name==='vines'||inst.name==='winery')) {
+      if(field&&(inst.name==='vines'||inst.name==='winery')||marker) {
         widthRatio=2*inst.hit*ROAD_W*(spr.density??1)/(inst.scale*SPR_S*spr.w);
       } else if(farm||art!==inst.name&&(alpine||lowRock||forest!==inst.name)){
         widthRatio=(this.bank.get(inst.name)?.w??spr.w)/spr.w;
@@ -419,7 +435,7 @@ export class Renderer {
       this.fb.rect(x0, y - dh, ww, dh, mix(DECK_FRONT, haze, fogT));
       this.fb.rect(x0, y - dh, ww, Math.max(1, dh * 0.45), mix(DECK_TOP, haze, fogT));
     }
-    if (this.night > 0.3 && dw > 3 && art.endsWith("_lit")&&!lamp&&!facade) this.lightPool(art, x, y, dw, s.S1, fogT);
+    if (this.night > 0.3 && dw > 3 && art.endsWith("_lit")&&!lamp&&!facade&&!marker) this.lightPool(art, x, y, dw, s.S1, fogT);
     // small on screen: draw the half-size copy (twice if smaller still) so thin detail keeps its tone
     let sp = spr, sc = scale;
     while (sp.mip && sc < 0.6) { sp = sp.mip; sc *= 2; }
@@ -629,6 +645,7 @@ export class Renderer {
       this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, 0, sth.haze, propsNear);
     }
     this.weather(race, skyHaze, snowW, sandW, fogW);
+    this.radarPrint.draw(fb,race,this.scale);
   }
 
   private scenicBlend(race: Race): Race["stageBlend"] {
@@ -639,9 +656,10 @@ export class Renderer {
     const path = race.track.path, from = path[fork.col], to = path[fork.col+1];
     // After committing to a road, let the sky clear as bare rock appears.
     // Keep the new sky in place until the normal stage blend has caught up.
-    const lead = from===11 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : from===1&&to===6 ? 184 : 154;
+    const storm=to===5||from===5;
+    const lead = from===11 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : storm ? 212 : from===1&&to===6 ? 184 : 154;
     if (offset < -lead || offset >= 230) return race.stageBlend;
-    const tail = from===11 ? 60 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : from===1&&to===6 ? 194 : 230;
+    const tail = from===11 ? 60 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : storm ? 188 : from===1&&to===6 ? 194 : 230;
     return { from, to, t: smooth((offset+lead)/(lead+tail)) };
   }
 
@@ -822,6 +840,7 @@ export class Renderer {
     for(const c of race.cars)if(race.carLightsOn(c))head(c.z,c.x,c.br??0,2,27,.19);
     if(this.night<.25)return;
     for(const s of this.visible)for(const p of s.sprites) {
+      if(lowLamp(s,p))continue;
       const pose=lampPose(p.name,p.x);if(!pose||p.y>50)continue;
       const a=axis(s.i*SEG_LEN,p.x,p.br??0),spr=this.bank.get(p.name);
       const dx=(spr?spr.w/(spr.density??1):16)*p.scale*pose.size*SPR_S*pose.head*(pose.flip?-1:1);
@@ -886,6 +905,8 @@ export class Renderer {
   private segSprites(s: Seg, cars: Car[] | undefined, camX: number, camY: number, camZ: number, tint: number[], fogT: number, haze: Col, props = true): void {
     if (this.boatZ >= s.i * SEG_LEN && this.boatZ < (s.i + 1) * SEG_LEN && !s.tunnel) this.sailboat(s, camX, camY, camZ, fogT, haze);
     const sp = s.sprites;
+    if(props&&s.highway&&(s.highway.site||s.highway.tower===0||s.highway.feeder!==undefined))
+      highwayStructures(this.fb,this.bank,s,this.scale,tint,fogT,haze);
     let over = false;
     for (let i = 0; i < (props ? sp.length : 0); i++) {
       const inst = sp[i];
@@ -1003,6 +1024,7 @@ export class Renderer {
       let tar = f(stripe ? th.asphaltA : th.asphaltB);
       if (s.tunnel && s.i % 4 < 2) tar = f(mix(stripe ? th.asphaltA : th.asphaltB, TUN_LAMP, 0.1)); // pools of lamp light
       roads.forEach(([a1, a2], k) => fb.trap(Y2, a2 - W2, a2 + W2, Y1, a1 - W1, a1 + W1, split ? f((k ? split.right : split.left).asphalt) : tar));
+      if(s.highway&&!split)rainSheen(fb,s,tar,this.rainAmt);
       // glazed ice: a pale blue-white sheen over the tarmac, with a glint stripe running down it
       if (s.ice > 0 && !two) {
         const l = s.iceL, r = s.iceR;
@@ -1414,17 +1436,19 @@ export class Renderer {
 
   /** Technical sound barriers have straight panels and posts, not rock teeth. */
   private soundWall(s:Seg,n:Seg,th:Theme,f:(c:Col)=>Col,camX:number,camY:number,right:boolean):void {
+    const dir=right?1:-1;
+    const off0=right?s.wallROff:s.wallOff,off1=right?n.wallROff:n.wallOff;
+    const x0=this.fb.w/2+((s.cx1+(right?s.oR1:s.oL1))-camX+dir*off0*ROAD_W)*s.S1;
+    const x1=this.fb.w/2+((s.cx2+(right?s.oR2:s.oL2))-camX+dir*off1*ROAD_W)*s.S2;
+    const y0=this.horizon+(camY-s.y1)*s.S1,y1=this.horizon+(camY-s.y2)*s.S2;
+    if(s.highway)return highwayEdge(this.fb,s,n,right,f,x0,x1,y0,y1);
     // Taper the panels at both ends of the highway, including a split
     // whose next stage is still waiting to be attached.
     const track = this.race!.track;
     const start = track.forks[s.stage - 1] ? track.stages[s.stage]?.startSeg ?? 0 : 0;
     const height = (seg: Seg) => (1350 + vnoise(seg.i/180,901)*450) *
       (seg.forkLand ? 1 - seg.forkLand.blend : smooth((seg.i-start)/85));
-    const dir=right?1:-1,h0=height(s),h1=n.theme === s.theme ? height(n) : 0;
-    const off0=right?s.wallROff:s.wallOff,off1=right?n.wallROff:n.wallOff;
-    const x0=this.fb.w/2+((s.cx1+(right?s.oR1:s.oL1))-camX+dir*off0*ROAD_W)*s.S1;
-    const x1=this.fb.w/2+((s.cx2+(right?s.oR2:s.oL2))-camX+dir*off1*ROAD_W)*s.S2;
-    const y0=this.horizon+(camY-s.y1)*s.S1,y1=this.horizon+(camY-s.y2)*s.S2;
+    const h0=height(s),h1=n.theme === s.theme ? height(n) : 0;
     const panel=(a:number,b:number,c:Col)=>this.fb.poly([x0,y0-h0*s.S1*a,x1,y1-h1*s.S2*a,x1,y1-h1*s.S2*b,x0,y0-h0*s.S1*b],f(c));
     panel(0,1,th.wallBands[0][0]);panel(.4,.92,th.wallBands[1][0]);panel(.92,1,th.wallTop[0]);
     if(s.i%22===0&&h0*s.S1>3)this.fb.rect(x0-1,y0-h0*s.S1,Math.max(1,120*s.S1),h0*s.S1,f(th.wallTop[0]));

@@ -14,6 +14,7 @@ import { Difficulty, DIFFS, NORMAL, weatherBend } from "./difficulty";
 import { carLights } from "./lights";
 import { WeatherRoof } from "./roof";
 import { gradePhysics } from './grade';
+import { RADAR_TRIGGER, SPEED_LIMIT } from './thunder';
 import { blendWeather, npcKeepRight, npcSpeedFactor, windBendFactor, windSpeedFactor, type RoadWeather, type WindVector } from './weather';
 
 export interface Car {
@@ -100,6 +101,8 @@ export class Race {
   stageTimes: number[] = [];
   private lastCheckpointStage = -1;
   runTime = 0;
+  /** One souvenir per pass, timed by the race clock so pausing freezes it. */
+  radarPhoto?: { time:number; kmh:number };
   countdown = 3.6;
   cars: Car[] = [];
   carsBySeg = new Map<number, Car[]>();
@@ -401,6 +404,7 @@ export class Race {
 
   /** Test hook: jump to the start of a stage. */
   warp(stage: number, extraSegs = 60): void {
+    this.radarPhoto = undefined;
     const target = Math.max(0, Math.min(STAGE_COUNT - 1, stage));
     // A test jump can skip the driving updates that would prepare this stage.
     while (this.track.stages.length <= target) this.track.step();
@@ -796,6 +800,13 @@ export class Race {
     const dz = this.speed * dt;
     const pz0 = this.playerZ / SEG_LEN;
     this.position += dz;
+    // Test the swept distance, not just the current segment. A single slow
+    // frame at race speed can skip several segments at the detector.
+    if (seg.highway && this.state === 'race' && !this.radarPhoto && this.crashT <= 0) {
+      const line = seg.i - seg.highway.z + RADAR_TRIGGER;
+      if (pz0 < line && this.playerZ >= line * SEG_LEN && this.kmh > SPEED_LIMIT)
+        this.radarPhoto = { time:this.runTime + dt, kmh:this.kmh };
+    }
     this.bgHeading += seg.curve * (dz / SEG_LEN) * 0.1;
     // through a split the car keeps to the heading the view looks down (on the road it is on, that
     // is the road itself), so the road ahead on screen is the road the car follows
