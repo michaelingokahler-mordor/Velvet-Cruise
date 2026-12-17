@@ -19,6 +19,7 @@
     "qa:elevation": "node tools/qa/check-elevation.mjs",
     "qa:course-map": "node tools/qa/check-course-map.mjs",
     "qa:grade": "node tools/qa/check-grade.mjs",
+    "qa:summit": "node tools/qa/check-starlight-summit.mjs",
     "qa:palm-cove": "node tools/qa/palm-cove.mjs . output/palm-cove/after && node tools/qa/check-palm-cove-contract.mjs && node tools/qa/check-water.mjs",
     "qa:palm-cove:legacy": "node tools/qa/check-palm-cove.mjs",
     "qa:coral-bluffs": "node tools/qa/coral-bluffs.mjs . output/coral-bluffs/after && node tools/qa/check-coral-bluffs.mjs",

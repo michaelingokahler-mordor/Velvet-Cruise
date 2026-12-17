@@ -2,6 +2,8 @@
 // Sections are closed volumes; all added objects follow the same ground mesh.
 import { rgb, type Col } from '../core/fb';
 import { carveSnow, type SnowSection } from './snowcap';
+import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
+import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
 import { ROAD_W, SPR_S } from './config';
 import { coveHeight, type CoveSection, type CovePlot } from './cove';
@@ -43,7 +45,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -100,13 +102,23 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
   let first=from;
   while(first<segs.length) {
     const node=segs[first].theme,st=LANDSCAPES[node];
-    let end=first+1;while(end<segs.length&&segs[end].theme===node)end++;
+    // Include the roll-out in the landscape, but anchor summit scenery to the gate.
+    let end=first,finish:number|undefined;
+    while(end<segs.length&&segs[end].theme===node) {
+      if(segs[end].gate?.kind==='goal')finish=end;
+      end++;
+    }
     if(!st){first=end;continue;}
+    const goal=finish??end;
     for(let i=first;i<end;i++) {
       const s=segs[i];
       if ((i-first)%96===0) yield;
       s.landscape={left:section(s,first,end,st,false)};
       if(st.both)s.landscape.right=section(s,first,end,st,true);
+      if(node===14) {
+        carveSummit(s.landscape.left,i-first,goal-first,false);
+        carveSummit(s.landscape.right!,i-first,goal-first,true);
+      }
       // Elevated legacy props are already ignored by the collision system.
       // Rebuild them on the actual surface; keep every active obstacle intact.
       s.sprites=s.sprites.filter(p=>p.y<=50||p.name==='gate'||p.name==='gate_goal');
@@ -132,7 +144,8 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     };
     // Irregular groups separated by genuinely quiet ground. A few tall stems
     // frame the road, most trees belong to the broad middle ground.
-    for(let k=0,base=first+90;base<end-100;k++,base=first+90+k*124) {
+    if(node===14)yield* summitGroves(segs,first,end,goal,st,add);
+    else for(let k=0,base=first+90;base<end-100;k++,base=first+90+k*124) {
       const m=base+Math.floor(cellRand(k,node+820)*25);
       if(!clear(m,30))continue;
       for(const right of st.both?[false,true]:[false]) {
@@ -150,8 +163,8 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     }
     // An independent layer occupies the rising middle slopes, rather than
     // reusing only the first bank beside the road. Groups leave real gaps.
-    const groveStep=[3,7,11,13,14].includes(node)?53:78;
-    if([3,4,6,7,9,11,13,14].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
+    const groveStep=[3,7,11,13].includes(node)?53:78;
+    if([3,4,6,7,9,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
       const m=base+Math.floor(cellRand(k,node+840)*25);
       if(!clear(m,24)||cellRand(k,node+841)<.19)continue;
       for(const right of st.both?[false,true]:[false]) {
@@ -169,7 +182,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         if(k%2===0)add(m+18,st.stones[k%st.stones.length],x+700,node===9?4.4:3.8,right);
       }
     }
-    const plot=(target:number,names:string[],right=false,scale=2.15,band=1,street=false)=>{
+    const plot=(target:number,names:string[],right=false,scale=2.15,band=1,street=false,footprint=0)=>{
       const span=street?18:27,flat=span-8;
       const suitable=(i:number)=>{
         if(!clear(i,span+1))return false;
@@ -186,7 +199,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(m>=target+180||!clear(m,span+1))return;
       const g=ground(m,right);if(!g)return;
       const front=band===1?g.points[0].x+(street?950:2400):g.points[band].x+250;
-      const w=Math.max(street?4300:band===1?6900:5100,...names.map(n=>width(n)*scale*SPR_S+1300));
+      const w=Math.max(street?4300:band===1?6900:5100,footprint*scale*SPR_S+1300,...names.map(n=>width(n)*scale*SPR_S+1300));
       if(front+w>=g.points[band+2].x-250)return;
       const worldY=street?Math.max(...segs.slice(m-span,m+span+1).map(s=>s.y1))+160:segs[m].y1+g.points[band].h;
       const p:CovePlot={first:m-flat,last:m+flat,houseSegment:m,x:front+w*.5,width:w,worldY};
@@ -202,7 +215,6 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(names[2])add(m-10,names[2],front+w*.17,scale*.7,right);
     };
     yield;
-    const length=end-first;
     // Each bay neighbourhood has a lighted terrace and a darker upper
     // house. Leave the headlands between neighbourhoods free of lit plots.
     if(node===4)for(let k=0,base=first+155;base<end-370;k++,base+=510) {
@@ -260,9 +272,17 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     }
     if(node===13)for(let k=0;k<4;k++)plot(first+600+k*1700,['cabin_lit','birch','campfire_lit'],false,2.05);
     if(node===14) {
-      plot(first+Math.floor(length*.23),['radio_dish','antenna_lit'],false,2.6);
-      plot(first+Math.floor(length*.59),['observatory_lit','telescope'],true,2.8);
-      plot(end-620,['observatory_lit','radio_dish','antenna_lit'],false,3.1);
+      plot(first+Math.floor((goal-first)*.26),['radio_dish','antenna_lit'],false,4.2);
+      plot(first+Math.floor((goal-first)*.665),['observatory_lit','telescope'],true,4.5);
+      // Separate terraces frame the approach. The dish and the beacon
+      // must not stand in front of the bright opening of the dome.
+      plot(goal-103,['radio_dish'],true,5.1);
+      plot(goal-52,['observatory_lit'],false,7.2,1,false,OBSERVATORY_WIDTH);
+      add(goal-46,'antenna_lit',ground(goal-46)!.points[2].x+1700,3.4,false);
+      for(const d of [69,58,46,35]) {
+        const i=goal-d;
+        add(i,'lamp_lit',ground(i)!.points[1].x+180,1.35,false);
+      }
     }
     // Plots can flatten ground underneath an earlier decorative grove. Re-seat
     // passable scenery after every plot is finished; active hit boxes stay put.
@@ -273,6 +293,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         if(g)p.y=coveHeight(g,Math.abs(p.x)*ROAD_W);
       }
     }
+    if(node===14)seatSummitRocks(segs,first,goal);
     first=end;
   }
 }

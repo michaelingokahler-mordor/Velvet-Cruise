@@ -917,6 +917,13 @@ class Road {
           const x = Math.sign(x0) * Math.max(Math.abs(x0), min) + (rh.jitter ? (r() - 0.5) * rh.jitter : 0);
           if (x < 0 && s.wallH > 0 && -x > s.wallOff - 0.2) continue;
           if (x > 0 && s.wallRH > 0 && x > s.wallROff - 0.2) continue;
+          // On the summit a clamped tree can land exactly on a lamp.
+          // Keep the lamp and its full hit area, without rerolling scenery.
+          if (s.theme === 14 && rh.name === "lamp_lit") {
+            const pine = s.sprites.findIndex(p => p.x === x && p.y === 0 &&
+              p.name.startsWith("night_pine") && p.hit <= PROP_INFO[rh.name].hit);
+            if (pine >= 0) s.sprites.splice(pine, 1);
+          }
           this.prop(s, rh.name, x, 0, !!rh.flipRight && x > 0, this.side(s, x));
         }
       }

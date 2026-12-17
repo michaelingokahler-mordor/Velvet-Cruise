@@ -13,6 +13,8 @@ import type { CovePoint } from "./cove";
 import { smooth, type ForkArm } from './fork-scenery';
 import { headlands, bayFront } from './coast-backdrop';
 import { alpineArt, snowFace } from './snowcap';
+import { stationTerrace, summitFace } from './summit';
+import { observatoryStation } from './observatory';
 import { LANDSCAPES } from './landscape';
 import { navigationArt } from './navigation-art';
 import { ScaledSurface, type DrawSurface } from '../core/draw-surface';
@@ -314,7 +316,11 @@ export class Renderer {
     const facade=inst.hit>0 && inst.x<0 && (inst.name==='house_lit'||inst.name==='shack')
       ? s.landscape?.verge?.facade : undefined;
     const alpine=s.theme===11||s.forkLand?.left.snow!==undefined||s.forkLand?.right.snow!==undefined;
-    const art=alpine?alpineArt(inst,s):facade??inst.name;
+    // Low granite in place of tall roadside trees opens the sightline to
+    // the summit dome. The same obstacles remain at exactly the same width.
+    const lowRock=inst.x<0 && s.landscape?.left.summit?.approach && inst.hit>0 &&
+      (inst.name.startsWith('night_pine')||inst.name==='dead_tree');
+    const art=lowRock?(s.i%3===0?'summit_rock_a':'summit_rock_c'):alpine?alpineArt(inst,s):facade??inst.name;
     let spr: Spr | undefined;
     let semantic=false;
     if(inst.destinations)spr=this.forkSign(...inst.destinations);
@@ -323,6 +329,11 @@ export class Renderer {
       const f = this.race.track.forks[s.fork];
       spr = f ? this.forkSign(f.left, f.right) : this.bank.get(inst.name);
     } else spr = this.bank.get(art);
+    if(spr && art==='observatory_lit' && inst.x<0 && s.landscape?.left.summit?.approach) {
+      let station=this.gateCache.get('summit-station');
+      if(!station) { station=observatoryStation(spr); this.gateCache.set('summit-station',station); }
+      spr=station;
+    }
     if(spr) {
       const sCurve=(inst.name==='sign_left'&&s.curve>.2)||(inst.name==='sign_right'&&s.curve<-.2);
       const kind=inst.name==='hwy_sign'?(s.i%400<65?'route':'reflector'):inst.name==='gantry'?'lanes':sCurve?(inst.name==='sign_left'?'s-left':'s-right'):undefined;
@@ -333,9 +344,9 @@ export class Renderer {
       }
     }
     const lamp=lampPose(inst.name,inst.x);
-    // A change of vegetation at the snowline must keep the original
-    // obstacle width. Both sprites use the same atlas density.
-    const widthRatio = alpine && inst.hit && art !== inst.name && spr
+    // Cosmetic substitutes keep the original obstacle width. Both
+    // sprites use the same atlas density.
+    const widthRatio = (alpine || lowRock) && inst.hit && art !== inst.name && spr
       ? (this.bank.get(inst.name)?.w ?? spr.w) / spr.w : 1;
     const scale = inst.scale * widthRatio * (lamp?.size??1) * SPR_S * s.S1 / (spr?.density??1);
     const x = this.fb.w / 2 + (s.cx1 + this.off(s, inst.br) + inst.x * ROAD_W - camX) * s.S1;
@@ -562,7 +573,10 @@ export class Renderer {
       let fogT = Math.min(1, fd * fd * 1.1);
       if (thick > 0.01) fogT = Math.max(fogT, thick * Math.min(1, 1 - Math.exp(-d * 7.5)));
       // deep in a tunnel things fade into the dark, not into the evening haze
-      const haze = s.tunnel ? mix(sth.haze, TUN_DARK, 0.6) : mix(sth.haze, skyHaze, 0.5);
+      // The first summit slopes are still inside the pass's fog bank.
+      // Let the blue silhouettes emerge only as the fog clears.
+      const haze = s.tunnel ? mix(sth.haze, TUN_DARK, 0.6) :
+        mix(sth.haze, skyHaze, s.theme===14 ? .5+.5*fogW : .5);
       this.segment(s, n, sth, fogT, haze, camX, camY, sunX, th);
       if (s.cz1 > PLAYER_Z - SEG_LEN * 0.5) this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, fogT, haze);
       else nearList.push(s);
@@ -1292,6 +1306,10 @@ export class Renderer {
       q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
     for(let k=5;k>=0;k--) {
+      if(k===2&&a.summit&&b.summit&&(a.summit.crag>0||b.summit.crag>0)&&!a.plot&&!b.plot) {
+        summitFace(a.summit,b.summit,band,st.colors[k]);
+        continue;
+      }
       if(k===0&&a.snow&&b.snow) {
         snowFace(a,b,right,band,s.S1*a.points[1].h);
         continue;
@@ -1343,6 +1361,7 @@ export class Renderer {
       const plot=a.plot,t0=Math.max(0,1-Math.abs(s.i-plot.houseSegment)/17),t1=Math.max(0,1-Math.abs(s.i+1-plot.houseSegment)/17);
       const paving=s.theme===12?rgb(0x86674f):st.kind==='snow'?st.colors[3]:mix(st.colors[1],st.rock[2],.27);
       band(plotBand,.5-t0*.4,.5+t0*.4,.5-t1*.4,.5+t1*.4,paving);
+      if(!right && a.summit?.approach)stationTerrace(s.i-plot.houseSegment,band);
       // A small foundation lip joins the full level shelf, rather than a
       // cream band extending for the entire length of a settlement.
       if(st.kind==='snow'&&t0>0){
