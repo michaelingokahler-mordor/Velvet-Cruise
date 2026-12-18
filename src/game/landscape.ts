@@ -9,6 +9,7 @@ import { carveValley, dressValley, type ValleySurface } from './valley';
 import { dressGold, type GoldSurface } from './gold-rush';
 import { dressNeon } from './neon-city';
 import { carveDesert, dressDesert, type DesertSurface } from './desert';
+import { dressLake, type LakeSection } from './crystal-lake';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -52,7 +53,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; desert?:DesertSurface; valley?:ValleySurface; gold?:GoldSurface }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; desert?:DesertSurface; valley?:ValleySurface; gold?:GoldSurface; lake?:LakeSection }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -147,9 +148,13 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       // Elevated legacy props are already ignored by the collision system.
       // Rebuild them on the actual surface; keep every active obstacle intact.
       s.sprites=s.sprites.filter(p=>p.y<=50||p.name==='gate'||p.name==='gate_goal');
-      if(node===13)s.sprites=s.sprites.map(p=>p.name==='sea_stack'?{...p,name:'lake_rock',scale:2.1}:p);
     }
     yield;
+    if(node===13) {
+      yield* dressLake(segs,first,end,goal);
+      first=end;
+      continue;
+    }
     if(node===8) {
       yield* dressDesert(segs,first,end);
       first=end;
@@ -203,8 +208,8 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     }
     // An independent layer occupies the rising middle slopes, rather than
     // reusing only the first bank beside the road. Groups leave real gaps.
-    const groveStep=[3,11,13].includes(node)?53:78;
-    if([3,4,11,13].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
+    const groveStep=[3,11].includes(node)?53:78;
+    if([3,4,11].includes(node))for(let k=0,base=first+150;base<end-180;k++,base=first+150+k*groveStep) {
       const m=base+Math.floor(cellRand(k,node+840)*25);
       if(!clear(m,24)||cellRand(k,node+841)<.19)continue;
       for(const right of st.both?[false,true]:[false]) {
@@ -288,7 +293,6 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         plot(first+offset,[home,'snow_fir',k%3===2?'snowman':'snow_woodpile'],right,3.6,1,true);
       }
     }
-    if(node===13)for(let k=0;k<4;k++)plot(first+600+k*1700,['cabin_lit','birch','campfire_lit'],false,2.05);
     if(node===14) {
       plot(first+Math.floor((goal-first)*.26),['radio_dish','antenna_lit'],false,4.2);
       plot(first+Math.floor((goal-first)*.665),['observatory_lit','telescope'],true,4.5);

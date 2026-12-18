@@ -530,11 +530,11 @@ class Road {
       yield* dressFork(segs, fork, beachWidth(coast, .5 + .5 * Math.sin(wallPhaseAt(fork.end)), waveAt(fork.end)));
       // The advance sign belongs in a gap between the last tall trunks,
       // clear of the vineyard rows and of the redwoods ahead of the split.
-      const vineyard = fork.right === 7, redwood = segs[fork.start].theme === 7;
+      const vineyard = fork.right === 7, lake = fork.left === 13 || fork.right === 13;
       // Thunder's low verge opens at the end of the bridge. Pass the sign
       // before the choice panel opens 240 segments ahead of the split.
-      const early=segs[fork.start].highway || fork.left===9 || fork.left===10 || fork.left===12;
-      let i=fork.start-(early ? 285 : redwood ? 109 : vineyard ? 105 : 125);
+      const early=segs[fork.start].highway || fork.left===9 || fork.left===10 || lake;
+      let i=fork.start-(early ? 285 : vineyard ? 105 : 125);
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
       const s=segs[i],g=s.cove??s.bluffs??s.landscape?.left;
@@ -542,11 +542,11 @@ class Road {
       // of the far lane. The flat desert apron fits a wider board for dusty days.
       const desert=s.theme===8;
       const setback=s.highway ? s.wallOff+.82 : Math.max(3.2,s.wallOff+1.2);
-      const x=(desert ? 2.7 : redwood ? 4 : vineyard ? 3.7 : setback)*ROAD_W;
+      const x=(desert ? 2.7 : lake ? 3.25 : vineyard ? 3.7 : setback)*ROAD_W;
       let y=0;
       if(g)for(let k=1;k<g.points.length;k++)if(x<=g.points[k].x){const a=g.points[k-1],b=g.points[k];y=a.h+(b.h-a.h)*(x-a.x)/(b.x-a.x);break;}
       // Empty segments share EMPTY; never append cosmetic signs to that array.
-      s.sprites=[...s.sprites,{name:'fork_sign',x:-x/ROAD_W,y,scale:desert ? 4.4 : 3.2,flip:false,hit:0,destinations:[fork.left,fork.right]}];
+      s.sprites=[...s.sprites,{name:'fork_sign',x:-x/ROAD_W,y,scale:desert||lake ? 4.4 : 3.2,flip:false,hit:0,destinations:[fork.left,fork.right]}];
     }
   }
 
@@ -868,7 +868,7 @@ class Road {
       // Fork medians below use the RNG state left by the last stage. Roll the
       // usual selections for the custom stages, but let their own plans
       // place the actual props. City wall signs are candidates for the plan.
-      const scatter = s.theme !== 12 && s.theme !== 10 && s.theme !== 8;
+      const scatter = s.theme !== 12 && s.theme !== 10 && s.theme !== 8 && s.theme !== 13;
       // stages with grouped scenery: buildings and palms gather in small clusters with free stretches between them
       const grp = th.groups ? vnoise(i / 26, s.theme + 60) : 1;
       if (!look && (i % 5 === 0 || (th.wall === "town" && i % 4 === 0))) {

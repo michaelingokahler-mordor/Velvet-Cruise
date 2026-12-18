@@ -781,7 +781,13 @@ export class Race {
       if (this.playerX < landLimit && seg.wallH > 0 && !seg.soft) { this.playerX = landLimit; this.hitWall(dt); }
       else if (this.playerX < -o - 3.2) { this.playerX = -o - 3.2; this.hitWall(dt); }
     } else if (this.playerX < -3.2) { this.playerX = -3.2; this.hitWall(dt); }
-    if (rightOuter) {
+    // On either approach the selected arm already has a lakeshore before
+    // the fork ends. Follow its visible bank, including the inner inlet.
+    const bank=seg.forkLand;
+    if(inFork&&bank?.inlet&&bank.inlet.br===this.forkSide) {
+      const edge=Math.min(3.2,bank.shore-.1);
+      if(this.playerX>edge){this.playerX=edge;this.hitWall(dt);}
+    }else if (rightOuter) {
       const seaLimit = o + (land ? (seg.wallRH > 0 ? seg.wallROff - 0.17 : 3.2) : seg.rail ? RAIL_X - 0.17 : 1.14 + seg.beach - 0.1);
       if (this.playerX > seaLimit) { this.playerX = seaLimit; this.hitWall(dt); }
     } else if (this.playerX > 3.2) { this.playerX = 3.2; this.hitWall(dt); }
@@ -924,13 +930,13 @@ export class Race {
       // Include roadside objects crossed during a slow frame. The sign
       // at a fork nose still uses the original split decision window.
       const theme = this.playerSeg.theme;
-      const first = theme === 10 || theme === 8 ? Math.min(si, Math.ceil(previousZ)) : si;
+      const first = theme === 10 || theme === 8 || theme === 13 ? Math.min(si, Math.ceil(previousZ)) : si;
       for (let i = first; i < si + 6; i++) {
         const s = this.track.segs[i];
         if (!s) break;
         for (const p of s.sprites) {
           if (p.hit <= 0 || p.y > 50) continue;
-          const sweep = s.theme === 10 || (s.theme === 8 && p.name !== 'fork_sign');
+          const sweep = s.theme === 10 || s.theme === 13 || (s.theme === 8 && p.name !== 'fork_sign');
           if (i < si && !sweep) continue;
           const px = this.propX(p, s);
           const radius = p.hit + PLAYER_HW * 0.8;

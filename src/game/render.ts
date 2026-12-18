@@ -20,6 +20,11 @@ import { desertFace, stationDrive } from './desert-ground';
 import { desertDust } from './desert-dust';
 import { desertMesa } from './desert-mesas';
 import { drawDesertStation } from './desert-station';
+import { LAKE_DOCK } from './crystal-lake';
+import { drawDockWater, drawLakeDock, drawLakeTrout, lakeBoat } from './lake-dock';
+import { LakeWater } from './lake-water';
+import { drawIsland } from './lake-islands';
+import { lakeFace, lakeVerge, lakePaths } from './lake-ground';
 import { valleySite } from './valley-sites';
 import { valleySky, valleyHorizon } from './valley-horizon';
 import { towArt } from './valley-tow';
@@ -100,6 +105,8 @@ export class Renderer {
   private boatZ = -1;
   private row: Uint32Array;
   private panoramaX = 0;
+  private lakeWater?:LakeWater;
+  private lakeVisible=false;
   private headSources:{z:number;x:number;slope:number;br:number;from:number;to:number;gain:number}[]=[];
   private lampSources:{z:number;x:number;slope:number;radius:number;gain:number;br:number}[]=[];
 
@@ -118,6 +125,16 @@ export class Renderer {
 
   // ---------------------------------------------------------------- backdrop
   private background(fb: FB, th: Theme, skyOff: number, farOff: number, sunScreenX: number): void {
+    const lake=th.id==='crystal-lake';
+    if(lake){
+      // Rebase the view on the lake entrance. All routes see the same moon
+      // in the notch between peaks, clear of the passenger meter.
+      const s=this.race!.playerSeg,section=s.landscape?.left.lake;
+      const heading=section?section.heading+s.curve*.1*(this.race!.playerZ/SEG_LEN-s.i):0;
+      skyOff=163+heading*.4;
+      farOff=188+heading*.66;
+      sunScreenX=(th.sunX+160-Math.floor(skyOff))*this.scale;
+    }
     const sky = this.bank.get(th.sky);
     if (sky) new ScaledSurface(fb, this.scale).layer(th.id==='vineyard-valley'?vineyardSky(sky)
       : th.id==='death-valley'?valleySky(sky)
@@ -140,9 +157,9 @@ export class Renderer {
     // horizon glitter under the sun: short horizontal dashes in a column that widens towards the viewer,
     // drifting slowly (not a speckle of single pixels)
     const tt = Math.floor(this.time * 6);
-    for (let y = this.horizon; !land && y < this.horizon + 26*this.scale; y++) {
+    for (let y = this.horizon; !lake && !land && y < this.horizon + 26*this.scale; y++) {
       const half = 8*this.scale + (y - this.horizon) * 2.1;
-      this.glints(fb, y, sunScreenX, half, th.sunGlow*(th.id==='crystal-lake'?.48:1), th.glitter, th.glitter2, tt, y - this.horizon, 0);
+      this.glints(fb, y, sunScreenX, half, th.sunGlow, th.glitter, th.glitter2, tt, y - this.horizon, 0);
     }
     if (th.id === 'coral-bluffs') this.bluffsBackdrop(new ScaledSurface(fb,this.scale), farOff);
     else {
@@ -154,6 +171,10 @@ export class Renderer {
           : th.id === 'gold-rush-town' ? goldHorizon(far)
           : th.id === 'thunder-highway' ? harbourHorizon(far) : far;
         layer.layer(panorama,farOff,HORIZON-far.h/(far.density??1),false);
+      }
+      if(lake){
+        (this.lakeWater??=new LakeWater(this.scale)).paint(fb,sunScreenX,this.time,th);
+        this.lakeVisible=true;
       }
       if (th.id==='gold-rush-town' && this.race) {
         const town=this.race.track.stages[4];
@@ -202,7 +223,7 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------- sea ground
-  private seaTrap(yT: number, lT: number, yB: number, lB: number, c: Col, glA: Col, glB: Col, sunX: number, glow: number, fogT: number, lake = false): void {
+  private seaTrap(yT: number, lT: number, yB: number, lB: number, c: Col, glA: Col, glB: Col, sunX: number, glow: number, fogT: number): void {
     if (yB <= yT) return;
     const fb = this.fb, d = fb.data;
     let r0 = Math.ceil(yT - 0.5), r1 = Math.ceil(yB - 0.5);
@@ -220,12 +241,12 @@ export class Renderer {
       d.fill(c, o + x0, o + this.fb.w);
       // Sparse broken crests, independent of sunlight, clipped to this water row.
       const depth = (r - this.horizon) / this.scale;
-      const row = Math.floor(depth / (lake ? 8 : 5));
-      const phase = depth + Math.sin(this.time * (lake ? .5 : 1.3) + row * .7) * (lake ? .6 : 1.8);
-      if (Math.floor(phase) % (lake ? 8 : 5) === 0) {
-        const spacing = Math.round((lake ? 31 : 22) * this.scale);
-        const drift = Math.floor(this.time * (lake ? 1 : 4) * this.scale + row * 13 * this.scale);
-        const crest = mix(c, glA, (lake ? .10 : .24) * (1 - fogT * .75));
+      const row = Math.floor(depth / 5);
+      const phase = depth + Math.sin(this.time * 1.3 + row * .7) * 1.8;
+      if (Math.floor(phase) % 5 === 0) {
+        const spacing = 22 * this.scale;
+        const drift = Math.floor(this.time * 4 * this.scale + row * 13 * this.scale);
+        const crest = mix(c, glA, .24 * (1 - fogT * .75));
         const width = Math.max(this.scale, Math.round((2 + Math.max(0, depth) * .05) * this.scale));
         for (let xx = -spacing + drift % spacing; xx < this.fb.w; xx += spacing) {
           const a = Math.max(x0, xx), b = Math.min(this.fb.w, xx + width);
@@ -390,6 +411,7 @@ export class Renderer {
     if(s.highway&&spr&&!inst.destinations&&!gateLabel) {
       spr=highwayProp(spr,s,inst,this.bank);
     }
+    if(s.theme===13&&art==='rowboat')spr=lakeBoat(this.scale,!!inst.flip);
     const marker=lowLamp(s,inst);
     const lamp=marker?undefined:lampPose(inst.name,inst.x);
     // Cosmetic substitutes keep the original obstacle width. Both
@@ -461,8 +483,16 @@ export class Renderer {
     // Keep the bracket in place as the sign changes resolution.
     const anchorX=s.neon&&art.startsWith('neon_blade')?x-Math.sign(inst.x)*(sp.w*sc-dw)/2:x;
     const shrub=s.theme===14&&inst.name.startsWith('bush');
+    // Reflective boards stay legible in the forest mist and in moonlight.
+    if(s.theme===7&&inst.destinations)fogT*=.56;
+    if(s.theme===13&&art.startsWith('sign_'))tint=[1.17,1.08,.96];
+    if(s.theme===13&&art==='rowboat')tint=[.89,.9,.98];
+    if(s.theme===13&&art==='reeds')tint=[1.34,1.25,1.05];
+    if(s.theme===13&&art.startsWith('cabin_'))tint=[1.14,1.04,1.13];
     const flip=farm&&inst.hit&&inst.name==='vines'?inst.x<0:lamp?.flip??inst.flip;
     this.fb.blit(sp, anchorX, y, sc, { flip: semantic?false:flip, tr: tint[0]*(shrub ? .7 : 1), tg: tint[1]*(shrub ? .65 : 1), tb: tint[2], fog: fogT, fogCol: haze });
+    if(s.theme===13&&this.lakeVisible&&inst.x>1.14+s.beach&&(art==='rowboat'||art==='lake_rock'||art==='reeds'))
+      this.lakeWater!.reflect(sp,x,y,sc,!!flip,.68*(1-fogT),this.time);
   }
 
   /**
@@ -547,6 +577,7 @@ export class Renderer {
     this.frame++;
     this.night = race.night;
     this.race = race;
+    this.lakeVisible=false;
     const fb = this.fb;
     const track = race.track;
     const segs = track.segs;
@@ -938,6 +969,13 @@ export class Renderer {
   private segSprites(s: Seg, cars: Car[] | undefined, camX: number, camY: number, camZ: number, tint: number[], fogT: number, haze: Col, props = true): void {
     if (this.boatZ >= s.i * SEG_LEN && this.boatZ < (s.i + 1) * SEG_LEN && !s.tunnel) this.sailboat(s, camX, camY, camZ, fogT, haze);
     const sp = s.sprites;
+    const lake=props&&s.landscape?.left.lake;
+    if(lake&&lake.site){
+      if(lake.site==='dock')drawLakeDock(this.fb,s,this.scale,tint,fogT,haze,(s.cz1-PLAYER_Z)/SEG_LEN,this.time);
+      if(lake.site==='trout')drawLakeTrout(this.fb,s,this.scale,this.time);
+      if(lake.site==='shoal'||lake.site==='islet'||lake.site==='haven')
+        drawIsland(this.fb,s,lake.site,this.scale,fogT,haze,this.time,this.lakeVisible?this.lakeWater:undefined);
+    }
     if(props&&s.desertSite){
       const {x,y,scale,kind}=s.desertSite;
       if(kind==='station'){
@@ -1046,14 +1084,22 @@ export class Renderer {
         const bands = ((s.i / 5) | 0) & 1 ? mix(th.seaA, coast.seaA, t) : mix(th.seaB, coast.seaB, t);
         const sea = mix(bands, mix(th.seaH, coast.seaH, t), Math.min(1, fogT * 1.28));
         const beachOut = split?.shore ?? (1.14 + s.beach);
-        const beachFar = split && n.forkLand ? n.forkLand.shore : beachOut;
-        this.seaTrap(Y2, xR2 + W2 * beachFar, Y1, xR1 + W1 * beachOut, sea, cur.glitter, cur.glitter2, sunX, cur.sunGlow*(cur.id==='crystal-lake'?.48:1), fogT, th.id==='crystal-lake');
+        const lake=s.landscape?.left.lake;
+        const beachFar = split && n.forkLand ? n.forkLand.shore : lake ? 1.14+n.beach : beachOut;
+        const far=xR2+W2*beachFar,near=xR1+W1*beachOut;
+        if(lake&&this.lakeVisible){
+          this.lakeWater!.strip(fb,s,far,near);
+          const offset=LAKE_DOCK-lake.z;
+          if(offset>0&&offset<DRAW_DIST){
+            const segs=this.race!.track.segs;
+            drawDockWater(fb,s,segs[s.i+offset],this.scale,this.time,far,near,segs[s.i+offset-40]);
+          }
+        }else this.seaTrap(Y2,far,Y1,near,sea,cur.glitter,cur.glitter2,sunX,cur.sunGlow,fogT);
         // beach / shoulder on the sea side, foam at the water's edge
         fb.trap(Y2, xR2, xR2 + W2 * beachFar, Y1, xR1, xR1 + W1 * beachOut, split ? f(split.right.shoulder) : shoulder);
-        const lake=th.id==='crystal-lake';
-        const foamW = lake ? .008+.004*Math.sin(s.i*.07+this.time*.7) : 0.05 + 0.03 * Math.sin(s.i * 0.15 + this.time * 2.2);
-        fb.trap(Y2, xR2 + W2 * beachFar, xR2 + W2 * (beachFar + foamW), Y1, xR1 + W1 * beachOut, xR1 + W1 * (beachOut + foamW), f(th.foam));
         if (!lake) {
+          const foamW = 0.05 + 0.03 * Math.sin(s.i * 0.15 + this.time * 2.2);
+          fb.trap(Y2, far, far + W2 * foamW, Y1, near, near + W1 * foamW, f(th.foam));
           const wash = .5 + .5 * Math.sin(s.i * .055 - this.time * 1.7);
           const crest = beachOut + .06 + wash * .13;
           const farCrest = crest + beachFar - beachOut;
@@ -1069,7 +1115,8 @@ export class Renderer {
         const lake = THEMES[node], sand = br < 0 ? split.left.shoulder : split.right.shoulder;
         const water = ((s.i / 5) | 0) & 1 ? lake.seaA : lake.seaB;
         fb.trap(Y2, x2, bank2, Y1, x1, bank1, f(sand));
-        fb.trap(Y2, bank2, outer2, Y1, bank1, outer1, f(water));
+        if(this.lakeVisible)this.lakeWater!.strip(fb,s,bank2,bank1,outer2,outer1);
+        else fb.trap(Y2, bank2, outer2, Y1, bank1, outer1, f(water));
         fb.trap(Y2, bank2, bank2 + W2 * .01, Y1, bank1, bank1 + W1 * .01, f(lake.foam));
       }
       const roads: [number, number][] = two ? [[xL1, xL2], [xR1, xR2]] : [[xC1, xC2]];
@@ -1170,6 +1217,7 @@ export class Renderer {
       fb.trap(Y2,xL2-W2*b.farOuter,xL2-W2*b.farInner,
         Y1,xL1-W1*b.outer,xL1-W1*b.inner,f(b.color));
     }
+    if(front&&s.landscape?.left.lake)lakeVerge(fb,s,n,f);
     this.groundLights(s);
     // sea-side guardrail (beside the right road)
     if (!land && s.rail && n.rail) this.rail(s, s.oR1 + ROAD_W * RAIL_X, s.oR2 + ROAD_W * RAIL_X, th, fogT, haze, camX, camY);
@@ -1187,6 +1235,7 @@ export class Renderer {
       else if (th.wall === "city") neonWall(fb,s,n,th,false,fogT,haze);
       else if (s.wallH > 0 && n.wallH > 0) this.wall(s, n, th, th.wall, s.oL1 - s.wallOff * ROAD_W, s.oL2 - s.wallOff * ROAD_W, f, camX, camY, false);
     }
+    if(front&&s.landscape?.left.lake)lakePaths(fb,s,s.landscape.left.lake,f);
     if (!land || (split && (split.inlet?.br === 1 || Math.min(xR1, xR2) >= fb.w))) return;
     const right = split ? (c: Col) => f(mix(c, split.right.ground, split.blend)) : f;
     if (s.landscape?.right) this.paintedLand(s, n, th, right, camX, camY, true);
@@ -1237,9 +1286,16 @@ export class Renderer {
       const A=point(at(a.points[k],a.points[k+1],u0),false),B=point(at(b.points[k],b.points[k+1],v0),true);
       const C=point(at(b.points[k],b.points[k+1],v1),true),D=point(at(a.points[k],a.points[k+1],u1),false);
       if(Math.max(A[0],B[0],C[0],D[0])<0||Math.min(A[0],B[0],C[0],D[0])>=this.fb.w||Math.min(A[1],B[1],C[1],D[1])>=this.fb.h||Math.max(A[1],B[1],C[1],D[1])<0)return;
-      q[0]=A[0];q[1]=A[1];q[2]=B[0]+(B[0]-A[0])*SEAM;q[3]=B[1]+(B[1]-A[1])*SEAM;
-      q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
+      // The level lake shelf shares pixel edges with its footpaths. An
+      // overlap here would draw horizontal stripes over the next path row.
+      const seam=a.lake?0:SEAM;
+      q[0]=A[0];q[1]=A[1];q[2]=B[0]+(B[0]-A[0])*seam;q[3]=B[1]+(B[1]-A[1])*seam;
+      q[4]=C[0]+(C[0]-D[0])*seam;q[5]=C[1]+(C[1]-D[1])*seam;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
+    if(a.lake&&b.lake){
+      for(let k=5;k>=0;k--)lakeFace(a.lake,b.lake,k,(a.points[k+1].x-a.points[k].x)*s.S1,band);
+      return;
+    }
     if(a.desert&&b.desert){
       for(let k=5;k>=0;k--)desertFace(a,b,k,(a.points[k+1].x-a.points[k].x)*s.S1,band,right);
       if(right&&a.desert.apron)stationDrive(fb,s,a.desert.z,f);

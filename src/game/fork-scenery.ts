@@ -124,22 +124,6 @@ function redwoodGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
       put(coast ? 190 : 178, 'pine', 4.42, .69);
       put(210, 'bush_f', 3.26);
     }
-  } else if (dst === 13) {
-    if (inner) {
-      stand(42, 'pine', .82);
-      put(76, 'fern', 2.47);
-      put(84, 'log', 2.88, .78);
-      // The inlet opens on this shoulder. Keep its long view free of trunks.
-      for (const [offset, name] of [[143, 'reeds'], [177, 'lake_rock'], [206, 'reeds']] as const) {
-        put(offset, name, segs[f.gate + offset].forkLand!.shore - .2, .82);
-      }
-    } else {
-      put(28, 'rock_b', 3.02);
-      stand(64, 'redwood', .91);
-      stand(129, 'birch', .89, 'bush_f');
-      put(142, 'birch', 4.49, .72);
-      stand(192, 'lake_spruce', .94);
-    }
   } else {
     // On the summit road let the forest give way to a view of the ridge.
     if (inner) {
@@ -157,6 +141,68 @@ function redwoodGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
       put(163, 'night_pine_c', 4.11, .71);
       put(214, 'summit_rock_a', 3.34, .74);
     }
+  }
+}
+
+// Viewed from the chosen road the water is always on the right. From
+// Redwood that is the inner shelf, from Snowcap it is the outer hillside.
+// The last reeds follow the actual bank, including its initial taper.
+function lakeGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
+  const put = (offset: number, name: string, dist: number, size = 1) =>
+    plant(segs, f.gate + offset, br, inner, name, dist, size);
+  const snow = br === 1;
+  const waterside = inner ? br < 0 : br > 0;
+  if (waterside) {
+    if (snow) {
+      put(42, 'snow_fir', 3.31, .88);
+      put(49, 'snow_drift', 2.62);
+      put(59, 'snow_pine', 2.42, 1.08);
+      put(78, 'snow_rock', 3.42, 1.16);
+      put(98, 'rock_b', 3.19, .8);
+    } else {
+      put(35, 'fern', 2.43, .92);
+      put(42, 'pine', 2.89, .82);
+      put(76, 'fern', 2.47);
+      put(84, 'log', 2.88, .78);
+      put(98, 'birch', 2.55, .97);
+    }
+    const bank = (offset: number, name: string, size: number) =>
+      put(offset, name, segs[f.gate + offset].forkLand!.shore - .18, size);
+    bank(138, 'lake_rock', 1.16);
+    bank(145, 'reeds', .86);
+    bank(151, 'reeds', .58);
+    bank(187, 'lake_rock', .78);
+    bank(206, 'reeds', .96);
+    bank(211, 'reeds', .62);
+  } else if (snow) {
+    put(32, 'snow_drift', 2.28, .9);
+    put(47, 'snow_pine', 3.13, .86);
+    put(62, 'snow_fir', 2.77, .98);
+    put(83, 'snow_rock', 2.66, .72);
+    put(103, 'snow_fir', 2.42, 1.13);
+    put(117, 'rock_b', 2.81, .89);
+    put(128, 'snow_pine', 3.28, .9);
+    put(150, 'lake_spruce', 3.34, 1.02);
+    put(156, 'lake_rock', 2.52, .9);
+    put(194, 'birch', 2.79, 1.02);
+    put(206, 'birch', 3.17, .72);
+    put(213, 'fern', 2.63, .8);
+  } else {
+    put(28, 'rock_b', 3.02);
+    put(43, 'redwood', 2.38, 1.05);
+    put(57, 'fern', 2.84, .92);
+    put(64, 'redwood', 3.68, .91);
+    put(76, 'pine', 4.11, .75);
+    put(89, 'pine', 2.5, 1.03);
+    put(99, 'log', 2.36, .86);
+    put(122, 'bush_f', 2.84, .92);
+    put(129, 'birch', 3.68, .89);
+    put(142, 'birch', 4.49, .72);
+    put(159, 'lake_spruce', 2.4, 1.24);
+    put(168, 'birch', 2.8, .87);
+    put(185, 'fern', 2.84, .92);
+    put(192, 'lake_spruce', 3.68, .94);
+    put(203, 'lake_rock', 2.66, .86);
   }
 }
 
@@ -224,7 +270,6 @@ function desertGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
 function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   const src = segs[f.start].theme, dst = br < 0 ? f.left : f.right;
   if (!inner && br > 0 && THEMES[src].side !== 'land') return; // open beach
-  const lakeSide = br === (inner ? -1 : 1) && THEMES[dst].noRail;
   const seed = 1401 + 17 * dst + (inner ? 0 : 7);
   if (src === 8 || dst === 8) return desertGroves(segs, f, br, inner);
   if(src===11&&dst===12){
@@ -292,6 +337,7 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
       plant(segs, f.nose + 25, br, false, plants.stones[0], 2.26, .92);
     }
   }
+  if (dst === 13) return lakeGroves(segs, f, br, inner);
   if (src === 7 || dst === 7) return redwoodGroves(segs, f, br, inner);
   // The harbour approach picks up street lighting before the last palms
   // disappear. After the highway split leave the median low and plant the
@@ -320,10 +366,6 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   for (let k = 0; k < 6; k++) {
     const i = f.gate + 26 + k * 35 + Math.floor(cellRand(k, seed) * 13);
     const s = segs[i], t = s.forkLand!.blend;
-    if (lakeSide && i + 8 >= f.end - INLET_LENGTH) {
-      plant(segs, i, br, inner, k % 2 ? 'reeds' : 'lake_rock', s.forkLand!.shore - .14, .87);
-      continue;
-    }
     const node = t > cellRand(k, seed + 1) ? dst : src;
     const style = LANDSCAPES[node] ?? SPECIAL[node];
     const pick = (items: string[]) => items[Math.floor(cellRand(k, seed + 2) * items.length)];
@@ -365,6 +407,13 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
   for (let i = f.start; i < f.end; i++) {
     if ((i - f.start) % 48 === 0) yield;
     const s = segs[i], remaining = f.end - 1 - i;
+    if (lake && s.sprites.length) {
+      // Discard the route-dependent centre scatter. The predecessor's
+      // roadside trees thin before the first birches and the waterline.
+      const offset = i - f.gate;
+      s.sprites = s.sprites.filter(p => p.br !== 0 && (p.br !== lake ||
+        offset < 36 || (p.name === 'snow_pole' && offset < 103)));
+    }
     // Replace the highway median scatter with the two arm-specific
     // verges. End the lamps earlier on the dry side and before the bend.
     if (f.left === 8 && s.sprites.length) {
@@ -387,8 +436,9 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
     // the median from Redwood, or beyond the outside verge from Snowcap.
     if (lake && remaining <= INLET_LENGTH) {
       const open = smooth(1 - remaining / INLET_LENGTH);
-      land.shore = 1.14 + beach + (1 - open) * (1.3 + .44 * vnoise(i / 28, 1472));
-      land.inlet = { br: lake, width: 18 * open, node: lake < 0 ? f.left : f.right };
+      land.shore = 1.14 + beach + (1 - open) * (1.3 + .44 * vnoise(i / 28, 1472)) +
+        .56 * Math.sin(remaining / 13) * open * (1 - open) * 4;
+      land.inlet = { br: lake, width: 21 * open, node: lake < 0 ? f.left : f.right };
     }
     if (lake > 0 && s.landscape?.right) for (const point of s.landscape.right.points) point.h *= bank;
     if (s.cove) for (const point of s.cove.points) point.h *= smooth(remaining / 145);
@@ -401,14 +451,25 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
     yield;
     valleyFork(segs,f);
   }
-  if(f.left===12){
-    // Reserve the near shoulder in front of the advance sign. Only the
-    // mountain side of the fork loses its snow markers before the join.
-    for(let i=f.start-425;i<f.start-268;i++){
-      const s=segs[i];
-      s.sprites=s.sprites.filter(p=>p.x>=0||p.name.startsWith('sign_')||
-        p.name==='snow_drift'||(p.name==='snow_pole'&&i<f.start-378));
+  if (lake) {
+    // Both advance signs sit before the choice panel opens. Keep low
+    // ground cover, but open the sightline across the last left bend.
+    for (let i = f.start - 425; i < f.start - 268; i++) {
+      const s = segs[i];
+      s.sprites = s.sprites.filter(p => p.x >= 0 || p.name.startsWith('sign_') ||
+        p.name === 'fern' || p.name === 'snow_drift' || (p.name === 'snow_pole' && i < f.start - 378));
+      // The three chevrons opposite the board can otherwise have a trunk
+      // or a snow marker directly in front of them on some approach routes.
+      if (s.sprites.some(p => p.name === 'sign_left')) {
+        for (let j = i - 13; j <= i + 3; j++) {
+          segs[j].sprites = segs[j].sprites.filter(p => p.x < 0 || p.x > 3 ||
+            p.name === 'sign_left' || p.name === 'fern' || p.name === 'snow_drift');
+        }
+      }
     }
+    yield;
+  }
+  if(f.left===12){
     for(let i=f.gate+12;i<f.end;i++){
       const s=segs[i];
       s.sprites=s.sprites.filter(p=>p.br!==-1||(p.name==='snow_pole'&&i<f.gate+103));
