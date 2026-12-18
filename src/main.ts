@@ -32,7 +32,7 @@ import { boardId, STAGE_BEST_KEY } from "./game/rules";
 import type { Car } from "./game/race";
 import { CARS, CarDef, carById, carUnlocked, rememberCarGoals } from "./game/cars";
 import { ArcadeEntry, ARCADE_SIZE, NAME_MAX, arcadeTable, arcadeRank, arcadeInsert, nameChar, cleanName, lastName, saveName } from "./game/arcade";
-import { Badges, BADGES, BADGE_TYPES, BADGE_ROWS, GOAL_BASES, TIERS, TIER_RIM, NEAR_MISS_RUN, drawMedal, badgeName, badgeDesc, badgeId, statId, tierName } from "./game/badges";
+import { Badges, BADGES, BADGE_TYPES, BADGE_ROWS, GOAL_BASES, TIERS, TIER_RIM, NEAR_MISS_RUN, drawMedal, badgeName, badgeDesc, badgeId, statId, tierName, drawResultBadges, type BadgeDef } from "./game/badges";
 import { GoalProgressStore, GOAL_PROGRESS_KEY, GOAL_LETTERS, goalCount, type GoalLetter } from './game/goal-progress';
 import { createRenderContext, GraphicsSelection, type GraphicsMode } from './game/graphics';
 import { loadPlusBank, type PlusManifest } from './core/plus-assets';
@@ -122,15 +122,15 @@ const FINALES: Record<string, Finale> = {
     cols: [0xff3ad0, 0x4adcf4, 0xb06aff, 0xffffff, 0x7affc8], confetti: [0xff3ad0, 0x4adcf4, 0xb06aff, 0xffffff],
     every: [0.4, 0.45], ring: true, title: "end.a_title", sub: "end.a_sub", lines: ["end.a_line0", "end.a_line1", "end.a_line2", "end.a_line3"] },
   // B, Gold Rush Town: gold and red bursts, coins instead of confetti, a tumbleweed rolls through
-  B: { bg: "ending_bg_b", trophy: "trophy_b", glow: "trophy_glow_b", entry: "rise", clip: 124, rest: 116, fx: "west",
+  B: { bg: "ending_bg_b", trophy: "trophy_b", glow: "trophy_glow_b", entry: "rise", clip: 124, rest: 91, fx: "west",
     cols: [0xffd040, 0xff8a2a, 0xe83a2a, 0xfff0a0, 0xffffff], confetti: [0xffd040, 0xffc020, 0xe8a020, 0xfff0a0], coin: true,
     every: [0.5, 0.6], title: "end.b_title", sub: "end.b_sub", lines: ["end.b_line0", "end.b_line1", "end.b_line2", "end.b_line3"] },
   // C, Crystal Lake: the trophy rises out of the lake, paper lanterns float up, soft drooping fireworks
-  C: { bg: "ending_bg_c", trophy: "trophy_c", glow: "trophy_glow_c", entry: "rise", clip: 114, rest: 106, fx: "lake",
+  C: { bg: "ending_bg_c", trophy: "trophy_c", glow: "trophy_glow_c", entry: "rise", clip: 114, rest: 91, fx: "lake",
     cols: [0x8af0ff, 0xffffff, 0xb8ffd8, 0xfff0a0, 0x9ab8ff], confetti: [0xffffff, 0xcdf4ff, 0xfff4c0, 0xb8ffd8],
     every: [0.8, 0.9], willow: true, title: "end.c_title", sub: "end.c_sub", lines: ["end.c_line0", "end.c_line1", "end.c_line2", "end.c_line3"] },
   // D, Starlight Summit: the trophy falls from the sky like a star; shooting stars and a shower of star glitter
-  D: { bg: "ending_bg_d", trophy: "trophy_d", glow: "trophy_glow_d", entry: "drop", clip: 0, rest: 131, fx: "stars",
+  D: { bg: "ending_bg_d", trophy: "trophy_d", glow: "trophy_glow_d", entry: "drop", clip: 0, rest: 92, fx: "stars",
     cols: [0xffe488, 0xffffff, 0xb8a8ff, 0x8ad0ff], confetti: [0xffe488, 0xffffff, 0xcfc6ff, 0xffd040], star: true,
     every: [0.9, 0.9], willow: true, title: "end.d_title", sub: "end.d_sub", lines: ["end.d_line0", "end.d_line1", "end.d_line2", "end.d_line3"] },
 };
@@ -157,6 +157,7 @@ class MainScene extends Phaser.Scene {
   private demo!: Race;
   private race: Race | null = null;
   private hud = new Hud();
+  private stageIntroPending = false;
   private lady = new Passenger();
   private diff: Difficulty = DIFFS[1];
   /** The car the player drives (picked in the garage, remembered). */
@@ -219,6 +220,7 @@ class MainScene extends Phaser.Scene {
   private captureSavedAt = -1;
   // results
   private runRecorded = false;
+  private resultBadges: BadgeDef[] = [];
   private result = { goal: false, score: 0, stage: 0, stageTimes: [] as number[], path: [0] as number[], run: 0, bonus: 0, passBonus: 0, moodLevel: 2, diff: "normal" as DiffId, newBest: new Set<string>(), top: [] as BoardEntry[], topLoaded: false, arcade: -1 };
   // course map: browsing from the title, or showing the route of the run just finished
   private courseMap = new CourseMap();
@@ -554,12 +556,8 @@ class MainScene extends Phaser.Scene {
       case "credits": this.credits(dt, taps); break;
     }
     this.links.endFrame(); // web links only exist while the credits page shows them
-    // badge pop-ups wait while a big race message or the pause menu owns the screen
-    const busy = this.mode === "race" && (this.paused || this.hud.msgs.some((m) => m.scale >= 2));
-    this.badges.update(dt, !busy);
     // radio hiss while the picked station is still tuning in
     this.audio.setStatic(this.mode === "radio" && !this.songReady(this.station));
-    this.badges.drawToast(this.fb, this.mode === "race" ? 44 : H - 39);
     if(this.graphicsChoice.busy && this.mode!=='graphics') {
       this.fb.rectA(0,H-15,W,15,C.ink,0.9);
       drawText(this.fb,t('graphics.loading'),W/2,H-11,C.yellow,{align:'center',outline:C.ink});
@@ -1283,6 +1281,7 @@ class MainScene extends Phaser.Scene {
     this.requestSong(this.station); // loading never delays the countdown
     this.audio.playSong(SONG_KEYS[this.station]);
     this.hud = new Hud();
+    this.stageIntroPending = false;
     this.lady = new Passenger();
     this.lady.onSpeak = (m) => this.audio.voice(m);
     this.lady.onLevel = (lv, prev) => {
@@ -1417,8 +1416,12 @@ class MainScene extends Phaser.Scene {
       this.hud.push(t("msg.passbonus", { n: fmtNum(pb) }), undefined, 2.6, GRAD_PINK, 54, 1);
       this.badgeStage(g.stage);
       const next = THEMES[r.track.path[g.stage + 1]];
+      // Reserve the gap between the stage-clear message and the next stage's name.
+      this.stageIntroPending = true;
       this.time.delayedCall(3200, () => {
-        if (this.mode === "race" && this.race === r && r.state === "race") this.hud.push(t(next.nameKey), t("hud.stage", { n: g.stage + 2 }), 2.2, GRAD_PINK, 28, 2);
+        if (this.race !== r) return;
+        this.stageIntroPending = false;
+        if (this.mode === "race" && r.state === "race") this.hud.push(t(next.nameKey), t("hud.stage", { n: g.stage + 2 }), 2.2, GRAD_PINK, 28, 2);
       });
     }
   }
@@ -1544,7 +1547,7 @@ class MainScene extends Phaser.Scene {
     this.hud.draw(fb, race, inp.touchMode && !this.paused, this.time2, inp.tiltMode, {
       ...inp.mobile,scheme:inp.activeMobileScheme,throttle:inp.throttle,brake:inp.brake,
     });
-    drawForkPanel(fb, this.bank, race, this.time2);
+    const directions = drawForkPanel(fb, this.bank, race, this.time2);
     if (race.tumbleT >= 0) {
       // she talks from wherever she landed (and not at all while flying through the air)
       const head = race.ladyHead();
@@ -1555,6 +1558,9 @@ class MainScene extends Phaser.Scene {
     this.shouts.draw(fb, this.painter.frame, this.lady.box, inp.touchMode && !this.paused);
 
     if (this.paused) this.pauseMenu(taps);
+    else if (race.state === "race" && !directions && !this.stageIntroPending && !this.hud.msgs.length) {
+      this.badges.drawToast(fb, dt);
+    }
   }
 
   private pauseMenu(taps: { x: number; y: number }[]): void {
@@ -1725,32 +1731,43 @@ class MainScene extends Phaser.Scene {
     // ---- the car rolls up to the barrier, then the couple jump out
     const CAR_IN = 1.5, HOP = 2.0, LAND = 2.5;
     const cu = Math.min(1, tt / CAR_IN);
-    const cy = Math.round(174 + (1 - (1 - Math.pow(1 - cu, 3))) * 70);
+    const cy = Math.round(174 + Math.pow(1 - cu, 3) * 70);
     const out = tt > HOP;
     const frame = Math.floor(this.time2 * 6) & 1;
     const car = out ? this.bank.get(`${skin}_empty`) : this.bank.get(`${skin}_straight_${frame}`);
+    // The windscreen is behind the occupants. The rear deck (and Toro's
+    // higher spoiler) hides their legs until they clear the sides.
+    const deck = out && tt < LAND ? (skin === 'player_yellow' ? 39 : 35) : 0;
     fb.rectA(W / 2 - 41, cy - 4, 82, 5, rgb(0x120a1c), 0.45);
     if (car) {
-      fb.blit(car, W / 2, cy, 1);
+      fb.blit(car, W / 2, cy, 1, { clipY: cy - deck });
       if (tt > CAR_IN * 0.6 && tt < CAR_IN + 0.5) { const b = this.bank.get(`${skin}_brake_straight`); if (b) fb.blit(b, W / 2, cy, 1); }
     }
     let ladyHead: { x: number; y: number } | null = null;
     if (out) {
       const hu = Math.min(1, (tt - HOP) / (LAND - HOP));
-      const who: [string, number, number][] = [["driver", W / 2 - 14, 92], ["lady", W / 2 + 14, 228]];
+      const travel = hu * hu * (3 - 2 * hu);
+      // Start with the heads at seated height. A single arc ends at road level.
+      const lift = Math.round((1 - hu) * (7 + 76 * hu));
+      const who: [string, number, number][] = [["driver", W / 2 - 12, 92], ["lady", W / 2 + 12, 228]];
       for (const [name, fromX, toX] of who) {
-        const x = Math.round(fromX + (toX - fromX) * hu);
-        const lift = hu < 1 ? Math.round(Math.sin(hu * Math.PI) * 22) : 0;
+        const x = Math.round(fromX + (toX - fromX) * travel);
         // after landing: arms waving, a little victory hop now and then
         const hop = hu >= 1 && Math.floor((tt + (name === "lady" ? 0.4 : 0)) * 1.5) % 3 === 0 ? Math.round(Math.abs(Math.sin((tt + (name === "lady" ? 0.4 : 0)) * Math.PI * 1.5)) * 4) : 0;
         const f = Math.floor((tt + (name === "lady" ? 0.15 : 0)) * 3.3) & 1;
         const spr = this.bank.get(`cheer_${name}_${f}`);
         const feet = 175 - lift - hop;
-        fb.rectA(x - 9, 172, 18, 3, rgb(0x120a1c), 0.4);
+        const shadow = Math.min(1, Math.max(0, (Math.abs(x - W / 2) - 40) / 18));
+        if (shadow > 0) fb.rectA(x - 9, 172, 18, 3, rgb(0x120a1c), 0.4 * shadow);
         if (spr) {
           fb.blit(spr, x, feet, 1);
           if (name === "lady") ladyHead = { x: x + 1, y: feet - spr.h / (spr.density ?? 1) + 10 };
         }
+      }
+      if (car && deck) {
+        const h = deck * (car.density ?? 1);
+        const data = car.data.subarray((car.h - h) * car.w);
+        fb.blit({ w: car.w, h, data, density: car.density }, W / 2, cy, 1);
       }
     }
     // ---- confetti drifting down over everything
@@ -1771,6 +1788,11 @@ class MainScene extends Phaser.Scene {
         fb.rect(x, y - 1, 1, 3, rgb(c.col));
       } else fb.rect(x, y, flat ? 2 : 1, flat ? 1 : 2, rgb(c.col));
     }
+    // Keep the landing flash in the scene, behind the speech and captions.
+    if (this.finFlash > 0) {
+      this.finFlash = Math.max(0, this.finFlash - dt);
+      fb.rectA(0, 0, W, H, rgb(F.cols[0]), this.finFlash * 0.7);
+    }
     // ---- she has something to say about it
     if (this.endStep < 3 && tt > LAND + 0.3) {
       this.endStep = 3;
@@ -1789,10 +1811,6 @@ class MainScene extends Phaser.Scene {
       }
     }
     if (tt < 0.6) fb.rectA(0, 0, W, H, rgb(0x0c0618), 1 - tt / 0.6);
-    if (this.finFlash > 0) {                           // the trophy lands: a flash of its own colour
-      this.finFlash = Math.max(0, this.finFlash - dt);
-      fb.rectA(0, 0, W, H, rgb(F.cols[0]), this.finFlash * 0.7);
-    }
     if (tt > 5 && Math.floor(this.time2 * 2) % 2 === 0) {
       para(fb, inp.touchMode ? t("res.continue_tap") : t("res.continue_key"), W / 2, H - 9, C.white, W - 10, true);
     }
@@ -1901,6 +1919,7 @@ class MainScene extends Phaser.Scene {
 
   private recordRun(r: Race, goal: boolean): void {
     this.runRecorded = true;
+    this.resultBadges = [];
     const res = this.result;
     res.goal = goal;
     res.score = Math.round(r.score);
@@ -1970,7 +1989,10 @@ class MainScene extends Phaser.Scene {
     } else fb.clear(rgb(0x140a26));
     fb.rectA(0, 0, W, H, rgb(0x0c0618), Math.min(0.5, this.modeT));
     const res = this.result;
-    const x0 = 34, w = W - 68;
+    // Collect only on actual result frames, never over the last frame of the route map.
+    this.badges.collectResults(this.resultBadges);
+    const awards = this.resultBadges.length > 0;
+    const x0 = awards ? 6 : 34, w = W - 2 * x0;
     panel(fb, x0, 8, w, 164);
     big(fb, res.goal ? t("res.complete") : t("res.gameover"), W / 2, 14, 2, res.goal ? GRAD_SUN : GRAD_RED, "center", w - 8);
     if (r) drawText(fb, t(r.diff.nameKey), x0 + 5, 11, r.diff.col, { outline: C.ink });
@@ -1999,16 +2021,19 @@ class MainScene extends Phaser.Scene {
       drawText(fb, t("res.reached", { name: t(THEMES[res.path[res.stage] ?? 0].nameKey) }), W / 2, y, C.cyan, { align: "center", outline: C.ink, maxW: w - 8 });
     }
     y += 13;
-    // stage splits
+    // Keep all five times and the leaderboard visible beside the new medals.
+    const splitX = awards ? 11 : x0 + 10;
+    const timeX = awards ? 156 : x0 + w - 44;
+    if (awards) drawResultBadges(fb, this.resultBadges, 170, y - 2, 138, this.modeT);
     for (let i = 0; i < STAGE_COUNT; i++) {
       // the stages of the route driven; columns not reached stay blank
       const done = i < res.stageTimes.length;
       const node = res.path[i];
       const col = done ? C.white : rgb(0x6a5a80);
-      drawText(fb, `${i + 1}`, x0 + 10, y, done ? C.orange : col, { outline: C.ink });
-      drawText(fb, node !== undefined ? fit(t(THEMES[node].nameKey), 112) : "- - -", x0 + 20, y, col, { outline: C.ink });
-      drawText(fb, done ? fmtTime(res.stageTimes[i]) : "--'--\"--", x0 + w - 44, y, done ? C.cyan : col, { align: "right", outline: C.ink });
-      if (node !== undefined && res.newBest.has(`stage-${node}`)) star(fb, x0 + w - 38, y, C.yellow);
+      drawText(fb, `${i + 1}`, splitX, y, done ? C.orange : col, { outline: C.ink });
+      drawText(fb, node !== undefined ? fit(t(THEMES[node].nameKey), awards ? 90 : 112) : "- - -", splitX + 10, y, col, { outline: C.ink });
+      drawText(fb, done ? fmtTime(res.stageTimes[i]) : "--'--\"--", timeX, y, done ? C.cyan : col, { align: "right", outline: C.ink });
+      if (node !== undefined && res.newBest.has(`stage-${node}`)) star(fb, timeX + (awards ? 3 : 6), y, C.yellow);
       y += 9;
     }
     y += 4;

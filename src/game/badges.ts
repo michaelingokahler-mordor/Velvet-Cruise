@@ -144,7 +144,7 @@ export const TIER_RIM: Record<Rim, [Col, Col, Col]> = {
 const LOCK_RING = rgb(0x4a3a62), LOCK_FACE = rgb(0x24163a), LOCK_ICON = rgb(0x5e4e7a);
 
 /** A round medal centred at (cx, cy). Earned medals get their tier's rim and colour; locked ones are dark. */
-export function drawMedal(fb: DrawSurface, cx: number, cy: number, def: BadgeType, earned: boolean, r = 11, glint = -1, tier: Rim = "hard"): void {
+export function drawMedal(fb: DrawSurface, cx: number, cy: number, def: BadgeType, earned: boolean, r = 11, glint = -1, tier: Rim = "hard", outline = INK): void {
   const r2 = r * r, inner = (r - 2) * (r - 2);
   const [RIM, RIM_HI, RIM_LO] = TIER_RIM[tier];
   // locked medals keep a faint hint of their tier's metal so each difficulty's row reads at a glance
@@ -154,7 +154,7 @@ export function drawMedal(fb: DrawSurface, cx: number, cy: number, def: BadgeTyp
       const d = dx * dx + dy * dy;
       if (d > r2 + r * 0.6) continue;
       let c: Col;
-      if (d > r2 - r * 1.2) c = INK;
+      if (d > r2 - r * 1.2) c = outline;
       else if (d > inner) c = earned ? (dy < -dx * 0.3 ? RIM_HI : dy > r * 0.35 ? RIM_LO : RIM) : lockRing;
       else c = earned ? mix(def.col, rgb(0x000000), Math.max(0, dy / r) * 0.35) : LOCK_FACE;
       fb.pset(cx + dx, cy + dy, c);
@@ -202,8 +202,8 @@ export class Badges {
   private pending = new Set<string>();
   private counts = new Map<string, number>();
   private toasts: Toast[] = [];
-  /** Called the moment a pop-up starts (for the chime). */
-  onShow: ((id: string) => void) | null = null;
+  /** One chime per presentation, including a group on the results screen. */
+  onShow: ((...ids: string[]) => void) | null = null;
   /** Distinct goals are counted locally, without additive server statistics. */
   goalProgress: (() => GoalProgress) | null = null;
   onChange: (() => void) | null = null;
@@ -263,20 +263,22 @@ export class Badges {
     this.toasts.push({ id, t: 0, dur: TOAST_DUR });
   }
 
-  /** Advance the pop-up queue; `free` is false while something more important owns the screen. */
-  update(dt: number, free: boolean): void {
-    const h = this.toasts[0];
-    if (!h) return;
-    if (h.t === 0 && !free) return;
-    if (h.t === 0) { this.onShow?.(h.id); h.dur = this.toasts.length > 1 ? TOAST_DUR - 0.8 : TOAST_DUR; }
-    h.t += dt;
-    if (h.t > h.dur) this.toasts.shift();
+  /** Move unseen medals to the results together, even if the player continues immediately. */
+  collectResults(awards: BadgeDef[]): void {
+    if (!this.toasts.length) return;
+    const fresh = this.toasts.splice(0).filter(h => h.t === 0);
+    if (!fresh.length) return;
+    awards.push(...fresh.map(h => badgeDef(h.id)!));
+    this.onShow?.(...fresh.map(h => h.id));
   }
 
-  /** "Badge earned!" pop-up sliding down to `y` (only when it is showing). */
-  drawToast(fb: DrawSurface, y: number): void {
+  /** Both drawing and timing pause while the race HUD needs this space. */
+  drawToast(fb: DrawSurface, dt: number): void {
     const h = this.toasts[0];
-    if (!h || h.t === 0) return;
+    if (!h || dt <= 0) return;
+    if (h.t === 0) { this.onShow?.(h.id); h.dur = this.toasts.length > 1 ? TOAST_DUR - 0.8 : TOAST_DUR; }
+    h.t += dt;
+    if (h.t > h.dur) { this.toasts.shift(); return; }
     const def = badgeDef(h.id)!;
     const head = t("badge.earned"), name = badgeTitle(def);
     const rim = TIER_RIM[def.tier][0];
@@ -284,7 +286,8 @@ export class Badges {
     const w = tw + 34, hgt = 25;
     const x = Math.round(W / 2 - w / 2);
     const k = h.t < 0.25 ? h.t / 0.25 : h.t > h.dur - 0.3 ? Math.max(0, (h.dur - h.t) / 0.3) : 1;
-    const yy = Math.round(y - (1 - k) * (y + hgt + 2));
+    // Keep the entire motion below the score and above the road.
+    const yy = 24 + Math.round(6 * k);
     fb.rect(x - 1, yy - 1, w + 2, hgt + 2, INK);
     fb.rectA(x, yy, w, hgt, rgb(0x2a1440), 0.94);
     fb.frame(x, yy, w, hgt, rim);
@@ -296,3 +299,30 @@ export class Badges {
 }
 
 const TOAST_DUR = 3.4;
+
+/** A fixed 47-pixel panel next to the splits. Show every medal from the first frame. */
+export function drawResultBadges(fb: DrawSurface, awards: BadgeDef[], x: number, y: number, w: number, time: number): void {
+  const cx = x + w / 2, n = awards.length;
+  fb.rect(x, y, w, 47, rgb(0x2a1440));
+  fb.frame(x, y, w, 47, rgb(0x925caa));
+  if (n <= 2) {
+    const heading = n === 1 ? t("badge.earned") : t("badge.title");
+    drawText(fb, heading, cx, y + 3, GOLD, { align: "center", outline: INK });
+    awards.forEach((def, i) => {
+      const cy = y + (n === 1 ? 28 : 20 + i * 16);
+      drawMedal(fb, x + 13, cy, def, true, n === 1 ? 10 : 8, (time - 0.2 - i * 0.4) / 0.6, def.tier);
+      drawText(fb, badgeName(def), x + 26, cy - 3, rgb(0xffffff), { outline: INK, maxW: w - 30 });
+    });
+    return;
+  }
+  // For a large haul, highlight one name at a time without delaying Continue.
+  const active = Math.floor(time / 2) % n, cols = n <= 7 ? n : Math.ceil(n / 2);
+  if (n <= 7) drawText(fb, t("badge.title"), cx, y + 3, GOLD, { align: "center", outline: INK });
+  awards.forEach((def, i) => {
+    const row = Math.floor(i / cols), count = Math.min(cols, n - row * cols);
+    const px = cx + Math.round((i % cols - (count - 1) / 2) * Math.min(20, (w - 4) / cols));
+    const py = y + (n <= 7 ? 22 : 9 + row * 17);
+    drawMedal(fb, px, py, def, true, cols <= 7 ? 8 : 7, i === active ? (time % 2) / 0.6 : -1, def.tier, i === active ? GOLD : INK);
+  });
+  drawText(fb, badgeName(awards[active]), cx, y + 36, rgb(0xffffff), { align: "center", outline: INK, maxW: w - 6 });
+}

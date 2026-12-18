@@ -14,13 +14,13 @@ import { TOUCH, TOUCH_TILT, Rect } from "../input";
 
 /**
  * Approaching a split: both destinations (icon, name, weather), the one the car is heading for lit up.
- * Stays a moment after the choice, flashing the road taken.
+ * Returns true while the directions need the space, including the blinking frames.
  */
-export function drawForkPanel(fb: DrawSurface, bank: SpriteBank, race: Race, time: number): void {
+export function drawForkPanel(fb: DrawSurface, bank: SpriteBank, race: Race, time: number): boolean {
   const f = race.fork;
-  if (!f || race.state !== "race") return;
+  if (!f || race.state !== "race") return false;
   const seg = race.playerZ / SEG_LEN;
-  if (seg < f.start - 240 || seg > f.nose + 36) return;
+  if (seg < f.start - 240 || seg > f.nose + 36) return false;
   const picked = race.forkSide;
   const lean = picked || (race.playerX < -0.02 ? -1 : race.playerX > 0.02 ? 1 : 0);
   if (!picked) para(fb, t("fork.choose"), W / 2, 37, C.yellow, W - 10);
@@ -44,6 +44,7 @@ export function drawForkPanel(fb: DrawSurface, bank: SpriteBank, race: Race, tim
     const name = fit(t(th.nameKey), r.w - 56);
     drawText(fb, name, side < 0 ? r.x + 32 : r.x + r.w - 32, r.y + 7, on ? C.white : C.grey, { align: side < 0 ? "left" : "right", outline: C.ink });
   }
+  return true;
 }
 
 export const C = {
