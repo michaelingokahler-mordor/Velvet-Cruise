@@ -15,6 +15,7 @@ import { carLights } from "./lights";
 import { WeatherRoof } from "./roof";
 import { gradePhysics } from './grade';
 import { RADAR_TRIGGER, SPEED_LIMIT } from './thunder';
+import { neonContact } from './neon-contact';
 import { blendWeather, npcKeepRight, npcSpeedFactor, windBendFactor, windSpeedFactor, type RoadWeather, type WindVector } from './weather';
 
 export interface Car {
@@ -719,6 +720,7 @@ export class Race {
     if (this.crashT > 0) ctl = { steer: 0, throttle: 0, brake: 0 };
 
     const prevSegI = Math.floor(this.playerZ / SEG_LEN);
+    const previousX = this.playerX;
     const seg = this.playerSeg;
     const sp = this.speed / MAX_SPEED;
 
@@ -867,7 +869,7 @@ export class Race {
     this.updateFork();
     this.updateWeather(dt);
     this.updateTraffic(dt);
-    if (this.state !== "demo") this.collide(dt, sp);
+    if (this.state !== "demo") this.collide(dt, sp, previousX, pz0);
     this.effects(dt, sp);
 
     // gates
@@ -910,19 +912,27 @@ export class Race {
     }
   }
 
-  private collide(dt: number, sp: number): void {
+  private collide(dt: number, sp: number, previousX = this.playerX, previousZ = this.playerZ / SEG_LEN): void {
     if (this.crashT > 0) return;
     const pz = this.playerZ;
     // roadside obstacles (and the sign on the nose of a split)
     if (this.roadDist() > 1.08 || (this.fork && !this.forkSide && this.splitAt(pz / SEG_LEN) > 0.5)) {
-      const si = Math.floor(pz / SEG_LEN);
-      for (let i = si; i < si + 6; i++) {
+      const z = pz / SEG_LEN, si = Math.floor(z);
+      // Include a city post crossed between updates, even when it is
+      // already behind the camera's player anchor at the end of the step.
+      const first = this.playerSeg.theme === 10 ? Math.ceil(previousZ) : si;
+      for (let i = first; i < si + 6; i++) {
         const s = this.track.segs[i];
         if (!s) break;
+        if (i < si && s.theme !== 10) continue;
         for (const p of s.sprites) {
           if (p.hit <= 0 || p.y > 50) continue;
           const px = this.propX(p, s);
-          if (Math.abs(px - this.playerX) < p.hit + PLAYER_HW * 0.8) {
+          const radius = p.hit + PLAYER_HW * 0.8;
+          const hit = s.theme === 10
+            ? neonContact(previousX, previousZ, this.playerX, z, px, i, radius)
+            : Math.abs(px - this.playerX) < radius;
+          if (hit) {
             if (sp > 0.18) this.crash(true);
             else { this.speed = 0; this.playerX += this.playerX > px ? 0.05 : -0.05; }
             return;

@@ -7,7 +7,11 @@ import { drawText, textWidth } from "../core/font";
 import { HORIZON, FOCAL, CAM_H, PLAYER_Z, SPR_S, SEG_LEN, ROAD_W, DRAW_DIST, FOG_START, LANES, RAIL_X, MAX_SPEED } from "./config";
 import { THEMES, Theme, OVERHEAD } from "./themes";
 import type { Seg, SprInst } from "./track";
-import { TUN_H, TUN_W, PORTAL_W, PORTAL_H } from "./track";
+import { neonVenue } from './neon-venues';
+import { neonWheel } from './neon-wheel';
+import { neonWall } from './neon-facades';
+import { neonPavement, revealSkyline } from './neon-ground';
+import { drawNeonPortal, drawNeonTunnel } from './neon-tunnel';
 import type { Race, Car } from "./race";
 import { coveHeight, type CovePoint } from "./cove";
 import { vineyardFace } from './vineyard';
@@ -63,23 +67,7 @@ function hash(x: number, y: number, t: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Stable 0..1 value per (window column, floor, tower). */
-function hashI(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 0x27d4eb2d) ^ Math.imul(b + 0x165667b1, 0x85ebca6b) ^ c;
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h ^= h >>> 12;
-  return (h >>> 0) / 4294967296;
-}
-
-// city towers and tunnels
-const FLOOR_H = 900, INV_FLOOR = 1 / FLOOR_H, WIN_COL = 650;
 const TUN_DARK = rgb(0x120e22);
-const TUN_CEIL = rgb(0x221c36), TUN_UPPER = rgb(0x2e2846), TUN_KERB = rgb(0x3a3452);
-const TUN_TILE_A = rgb(0x4e4870), TUN_TILE_B = rgb(0x4a4468), TUN_LAMP = rgb(0xffd890), TUN_LAMP_GLOW = rgb(0x8a6a5a);
-const NEON_DEF = [rgb(0xff3ab0), rgb(0x3af0ff)];
-
-/** Colours of the tower being drawn (already hazed for its distance). */
-interface TowerCols { body: Col; far: Col; litA: Col; litB: Col; shop: Col; dark: Col; trim: Col; litP: number }
 
 export class Renderer {
   private fb: FB;
@@ -107,7 +95,7 @@ export class Renderer {
   private lastT = 0;
   private boatZ = -1;
   private row: Uint32Array;
-  private tc: TowerCols = { body: 0, far: 0, litA: 0, litB: 0, shop: 0, dark: 0, trim: 0, litP: 0.4 };
+  private panoramaX = 0;
   private headSources:{z:number;x:number;slope:number;br:number;from:number;to:number;gain:number}[]=[];
   private lampSources:{z:number;x:number;slope:number;radius:number;gain:number;br:number}[]=[];
 
@@ -459,9 +447,12 @@ export class Renderer {
     // small on screen: draw the half-size copy (twice if smaller still) so thin detail keeps its tone
     let sp = spr, sc = scale;
     while (sp.mip && sc < 0.6) { sp = sp.mip; sc *= 2; }
+    // Rounding up an odd-width mip shifts the outer edge into the wall.
+    // Keep the bracket in place as the sign changes resolution.
+    const anchorX=s.neon&&art.startsWith('neon_blade')?x-Math.sign(inst.x)*(sp.w*sc-dw)/2:x;
     const shrub=s.theme===14&&inst.name.startsWith('bush');
     const flip=farm&&inst.hit&&inst.name==='vines'?inst.x<0:lamp?.flip??inst.flip;
-    this.fb.blit(sp, x, y, sc, { flip: semantic?false:flip, tr: tint[0]*(shrub ? .7 : 1), tg: tint[1]*(shrub ? .65 : 1), tb: tint[2], fog: fogT, fogCol: haze });
+    this.fb.blit(sp, anchorX, y, sc, { flip: semantic?false:flip, tr: tint[0]*(shrub ? .7 : 1), tg: tint[1]*(shrub ? .65 : 1), tb: tint[2], fog: fogT, fogCol: haze });
   }
 
   /**
@@ -588,6 +579,7 @@ export class Renderer {
     const heading = race.bgHeading + race.viewTurn;
     const skyOff = 160 + heading * 0.45;
     const farOff = 160 + heading * 1.0;
+    this.panoramaX = farOff;
     // Keep the sun and its reflection on one path across the panorama seam.
     const drift = thB.sunX - thA.sunX;
     const sunX = wrapNear(thA.sunX + drift * blendT + 160 - skyOff, 640) * this.scale;
@@ -595,6 +587,10 @@ export class Renderer {
     if (blendT > 0.001 && st.from !== st.to) {
       this.background(this.scratch, thB, skyOff + drift * (1 - blendT), farOff, sunX);
       blendInto(fb, this.scratch, blendT);
+      if(st.to===10) {
+        const skyline=this.bank.get(thB.far);
+        if(skyline)revealSkyline(fb,this.scratch,skyline,farOff,blendT);
+      }
     }
     if (thick > 0.01) fb.rectA(0, 0, this.fb.w, this.fb.h, skyHaze, 0.62 * thick);
     // Heat distorts the distant backdrop before roads, signs and sprites exist.
@@ -649,13 +645,16 @@ export class Renderer {
       if (s.cz1 > PLAYER_Z - SEG_LEN * 0.5) this.segSprites(s, carsBySeg.get(s.i), camX, camY, camZ, tint, fogT, haze);
       else nearList.push(s);
     }
-    // in a tunnel the car flashes under each ceiling lamp as it passes
+    // The ribbons between lamps stay lit. Only a small wash of reflected
+    // colour reaches the car, in phase with the ceiling panels.
     let ptint = tint;
     const tun = race.tunnelAmt;
     if (tun > 0.01) {
-      const ph = (race.playerZ / SEG_LEN / 4) % 1;
-      const k = 0.88 + 0.34 * (0.5 + 0.5 * Math.cos(ph * Math.PI * 2));
-      ptint = [tint[0] + (1.08 * k - tint[0]) * tun, tint[1] + (0.95 * k - tint[1]) * tun, tint[2] + (0.84 * k - tint[2]) * tun];
+      const k = 1 + .025*Math.cos(race.playerZ / SEG_LEN * Math.PI / 8);
+      // Keep the colour of the bore while the exposure recovers on exit.
+      const id=race.playerSeg.neonTunnel??segs[base.i-90]?.neonTunnel;
+      const lights=id===1?[.77,.86,1]:id===2?[.96,.72,.95]:id===3?[.98,.85,.77]:tint;
+      ptint=tint.map((c,i)=>c+(lights[i]*k-c)*tun);
     }
     race.drawPlayer(this.logical, this.bank, ptint);
     // during a tumble crash, roadside props between the camera and the car would hide the scene
@@ -677,9 +676,9 @@ export class Renderer {
     // After committing to a road, let the sky clear as bare rock appears.
     // Keep the new sky in place until the normal stage blend has caught up.
     const storm=to===5||from===5;
-    const lead = from===11||to===12 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : storm ? 212 : from===1&&to===6 ? 184 : 154;
+    const lead = from===11||to===12||to===10 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : storm ? 212 : from===1&&to===6 ? 184 : 154;
     if (offset < -lead || offset >= 230) return race.stageBlend;
-    const tail = from===11 ? 60 : to===12 ? 105 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : storm ? 188 : from===1&&to===6 ? 194 : 230;
+    const tail = from===11 ? 60 : to===10 ? 92 : to===12 ? 105 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : storm ? 188 : from===1&&to===6 ? 194 : 230;
     return { from, to, t: smooth((offset+lead)/(lead+tail)) };
   }
 
@@ -865,7 +864,8 @@ export class Renderer {
       const a=axis(s.i*SEG_LEN,p.x,p.br??0),spr=this.bank.get(p.name);
       const dx=(spr?spr.w/(spr.density??1):16)*p.scale*pose.size*SPR_S*pose.head*(pose.flip?-1:1);
       this.lampSources.push({z:s.i*SEG_LEN,x:a.x+dx,slope:a.slope,br:p.br??0,
-        radius:p.name==='gas_lamp_lit'?2300:3300,gain:Math.min(1,this.night*1.25)});
+        radius:p.name==='gas_lamp_lit'?2300:p.name==='city_lamp_lit'?2680:3300,
+        gain:Math.min(1,this.night*1.25)*(p.name==='city_lamp_lit'?.53:1)});
     }
   }
 
@@ -885,7 +885,10 @@ export class Renderer {
       const dz=s.i*SEG_LEN-h.z,t=(dz/SEG_LEN-h.from)/(h.to-h.from);
       if(t<0||t>1)continue;
       const t1=Math.min(1,t+1/(h.to-h.from)),x0=h.x+h.slope*dz,x1=h.x+h.slope*(dz+SEG_LEN);
-      strip(x0,x1,(.18+t*.39)*ROAD_W,(.18+t1*.39)*ROAD_W,h.gain*(.05+.95*(1-t)**2),h.gain*(.05+.95*(1-t1)**2),h.br,1.48);
+      if(s.neon){
+        const gain=(v:number)=>h.gain*.53*Math.min(1,v*12)*(1-v)**2;
+        strip(x0,x1,(.23+t*.54)*ROAD_W,(.23+t1*.54)*ROAD_W,gain(t),gain(t1),h.br,1.28);
+      }else strip(x0,x1,(.18+t*.39)*ROAD_W,(.18+t1*.39)*ROAD_W,h.gain*(.05+.95*(1-t)**2),h.gain*(.05+.95*(1-t1)**2),h.br,1.48);
     }
     for(const p of this.lampSources) {
       const dz=s.i*SEG_LEN-p.z;if(Math.abs(dz)>p.radius+SEG_LEN)continue;
@@ -925,6 +928,17 @@ export class Renderer {
   private segSprites(s: Seg, cars: Car[] | undefined, camX: number, camY: number, camZ: number, tint: number[], fogT: number, haze: Col, props = true): void {
     if (this.boatZ >= s.i * SEG_LEN && this.boatZ < (s.i + 1) * SEG_LEN && !s.tunnel) this.sailboat(s, camX, camY, camZ, fogT, haze);
     const sp = s.sprites;
+    if(props&&s.neonSite){
+      const {x,scale,kind,br,y=0}=s.neonSite;
+      const center=this.fb.w/2+(s.cx1+this.off(s,br)-camX)*s.S1+x*s.W1;
+      const radius=104*scale*SPR_S*s.S1;
+      if(center+radius>=0&&center-radius<this.fb.w){
+        let art=kind==='wheel'?neonWheel(this.scale,this.time):neonVenue(kind,this.scale);
+        let size=scale*SPR_S*s.S1/this.scale;
+        while(art.mip&&size<.6){art=art.mip;size*=2;}
+        this.fb.blit(art,center,s.Y1-y*s.S1,size,{tr:tint[0],tg:tint[1],tb:tint[2],fog:fogT,fogCol:haze});
+      }
+    }
     if(props&&s.rangePlots)for(const plot of s.rangePlots){
       const {x,y,scale}=plot;
       const center=this.fb.w/2+(s.cx1+this.off(s,undefined)+x*ROAD_W-camX)*s.S1;
@@ -1065,10 +1079,11 @@ export class Renderer {
         }
       });
       // rumble strips, then tarmac over them (where two roads overlap the tarmac merges)
-      const rum = f(alt ? th.rumbleA : th.rumbleB);
+      const tunnelLight=s.neonTunnel?th.neon![s.neonTunnel===1?1:s.neonTunnel===2?0:2]:undefined;
+      const rum = f(tunnelLight ? mix(th.asphaltA,tunnelLight,alt?.6:.47) : alt ? th.rumbleA : th.rumbleB);
       roads.forEach(([a1, a2], k) => fb.trap(Y2, a2 - W2 * 1.12, a2 + W2 * 1.12, Y1, a1 - W1 * 1.12, a1 + W1 * 1.12, split ? f((k ? split.right : split.left).rumble) : rum));
       let tar = f(stripe ? th.asphaltA : th.asphaltB);
-      if (s.tunnel && s.i % 4 < 2) tar = f(mix(stripe ? th.asphaltA : th.asphaltB, TUN_LAMP, 0.1)); // pools of lamp light
+      if(tunnelLight)tar=f(mix(th.asphaltB,tunnelLight,.044+.013*Math.cos(s.i*Math.PI/8)));
       roads.forEach(([a1, a2], k) => fb.trap(Y2, a2 - W2, a2 + W2, Y1, a1 - W1, a1 + W1, split ? f((k ? split.right : split.left).asphalt) : tar));
       if(s.highway&&!split)rainSheen(fb,s,tar,this.rainAmt);
       // glazed ice: a pale blue-white sheen over the tarmac, with a glint stripe running down it
@@ -1122,8 +1137,9 @@ export class Renderer {
     }
     // a tunnel mouth just beyond this segment: the building face around the opening
     // (in front of the tunnel, behind this segment's own towers)
-    if (n.tunnel && !s.tunnel && n !== s) this.portal(s, n, th, fogT, haze, camX, camY);
-    if (s.tunnel) { this.tunnelBox(s, th, fogT, haze, camX, camY); return; }
+    if (n.tunnel && !s.tunnel) drawNeonPortal(fb,s,n,this.horizon,camX,camY,fogT,haze);
+    if (s.tunnel) { drawNeonTunnel(fb,s,this.horizon,this.focal,camX,camY,fogT,haze); return; }
+    if (s.neon) neonPavement(fb,s,front,s.neon.water?this.bank.get(th.far):undefined,this.panoramaX,fogT,haze);
     const bands=front && !split && s.landscape?.verge?.bands;
     if(bands)for(const b of bands) {
       fb.trap(Y2,xL2-W2*b.farOuter,xL2-W2*b.farInner,
@@ -1143,14 +1159,14 @@ export class Renderer {
       if (s.landscape) this.paintedLand(s, n, th, left, camX, camY, false);
       else if (th.wall === 'sound') this.soundWall(s, n, th, left, camX, camY, false);
       else if (s.cove || s.bluffs) this.coveLand(s, n, th, left, camX, camY);
-      else if (th.wall === "city") this.cityWall(s, n, th, false, fogT, haze, camX, camY);
+      else if (th.wall === "city") neonWall(fb,s,n,th,false,fogT,haze);
       else if (s.wallH > 0 && n.wallH > 0) this.wall(s, n, th, th.wall, s.oL1 - s.wallOff * ROAD_W, s.oL2 - s.wallOff * ROAD_W, f, camX, camY, false);
     }
     if (!land || (split && (split.inlet?.br === 1 || Math.min(xR1, xR2) >= fb.w))) return;
     const right = split ? (c: Col) => f(mix(c, split.right.ground, split.blend)) : f;
     if (s.landscape?.right) this.paintedLand(s, n, th, right, camX, camY, true);
     else if (th.wallR === 'sound') this.soundWall(s, n, th, right, camX, camY, true);
-    else if (th.wallR === "city") this.cityWall(s, n, th, true, fogT, haze, camX, camY);
+    else if (th.wallR === "city") neonWall(fb,s,n,th,true,fogT,haze);
     else if (s.wallRH > 0 && n.wallRH > 0) this.wall(s, n, th, th.wallR ?? "none", s.oR1 + s.wallROff * ROAD_W, s.oR2 + s.wallROff * ROAD_W, f, camX, camY, true);
   }
 
@@ -1177,212 +1193,6 @@ export class Renderer {
     band(a.foot, b.foot, 0, 0, dir > 0 ? a.shade : a.light);
   }
 
-  // ------------------------------------------------------------ city & tunnels
-  /** Pick (and haze) the colours of tower `seed`. */
-  private towerCols(th: Theme, seed: number, fogT: number, haze: Col): TowerCols {
-    const tc = this.tc;
-    const bands = th.wallBands, wins = th.windows ?? [rgb(0xffd890)];
-    const lf = fogT * 0.75; // lit windows cut through the haze a little better
-    tc.body = mix(bands[seed % bands.length][(seed >> 4) & 1], haze, fogT);
-    tc.litA = mix(wins[(seed >> 3) % wins.length], haze, lf);
-    tc.litB = mix(wins[(seed >> 7) % wins.length], haze, lf);
-    tc.shop = mix(wins[(seed >> 5) & 1 ? 0 : 3 % wins.length], haze, lf);
-    tc.dark = mix(th.windowDark ?? rgb(0x161830), haze, fogT);
-    tc.litP = 0.20 + ((seed >> 9) % 100) * 0.0026;
-    tc.trim = (seed >> 11) % 3 === 0 ? mix(th.wallTop[(seed >> 13) & 1], haze, fogT * 0.6) : 0;
-    tc.far = mix(tc.body, tc.litA, 0.16 + tc.litP * 0.2);
-    return tc;
-  }
-
-  /** One side of a city street: the tower beside this segment, and the front of a taller one behind it. */
-  private cityWall(s: Seg, n: Seg, th: Theme, right: boolean, fogT: number, haze: Col, camX: number, camY: number): void {
-    const seed = right ? s.bR : s.bL, nseed = right ? n.bR : n.bL;
-    const h1 = right ? s.wallRH : s.wallH, hn = right ? n.wallRH : n.wallH;
-    const dir = right ? 1 : -1;
-    const off = dir * (right ? s.wallROff : s.wallOff) * ROAD_W;
-    const o1 = (right ? s.oR1 : s.oL1) + off, o2 = (right ? s.oR2 : s.oL2) + off;
-    // the next tower is taller (or this is an alley): its front shows above / beside this one
-    if (nseed && nseed !== seed && hn > h1 && !n.tunnel) this.towerFront(s, th, nseed, o2, dir, seed ? h1 : 0, hn, fogT, haze, camX, camY);
-    if (!seed || h1 <= 0) return;
-    this.towerSide(s, th, seed, o1, o2, h1, nseed === seed ? hn : h1, fogT, haze, camX, camY);
-  }
-
-  /** A tower's face along the road: storeys of lit and dark windows, shops at street level, maybe a neon roof line. */
-  private towerSide(s: Seg, th: Theme, seed: number, o1: number, o2: number, h1: number, h2: number, fogT: number, haze: Col, camX: number, camY: number): void {
-    const S1 = s.S1, S2 = s.S2;
-    const xa = this.fb.w / 2 + (s.cx1 + o1 - camX) * S1, xb = this.fb.w / 2 + (s.cx2 + o2 - camX) * S2;
-    const yBa = this.horizon + (camY - s.y1) * S1, yBb = this.horizon + (camY - s.y2) * S2;
-    const yTa = yBa - h1 * S1, yTb = yBb - h2 * S2;
-    const tc = this.towerCols(th, seed, fogT, haze);
-    if (FLOOR_H * S2 < 2.2) {
-      // far away the windows blur into the wall
-      this.fb.poly([xa, yBa, xb, yBb, xb, yTb, xa, yTa], tc.far);
-      if (tc.trim && 300 * S2 > 0.5) this.fb.poly([xa, yTa + 300 * S1, xb, yTb + 300 * S2, xb, yTb, xa, yTa], tc.trim);
-      return;
-    }
-    const dx = xb - xa;
-    if (Math.abs(dx) < 0.2) return;
-    const d = this.fb.data;
-    let c0 = Math.ceil(Math.min(xa, xb) - 0.5), c1 = Math.ceil(Math.max(xa, xb) - 0.5);
-    if (c0 < 0) c0 = 0;
-    if (c1 > this.fb.w) c1 = this.fb.w;
-    const trim = tc.trim, body = tc.body, dark = tc.dark, litP = tc.litP, litH = litP * 0.5;
-    for (let x = c0; x < c1; x++) {
-      const t = (x + 0.5 - xa) / dx;
-      if (t < 0 || t > 1) continue;
-      const u = (t * S2) / ((1 - t) * S1 + t * S2); // perspective-correct position along the segment
-      const yB = yBa + (yBb - yBa) * t, yT = yTa + (yTb - yTa) * t;
-      let r0 = Math.ceil(yT - 0.5), r1 = Math.ceil(yB - 0.5);
-      if (r0 < 0) r0 = 0;
-      if (r1 > this.fb.h) r1 = this.fb.h;
-      if (r1 <= r0) continue;
-      const hh = h1 + (h2 - h1) * u;
-      const perPx = hh / (yB - yT);
-      const cu = u * 2, ci = cu | 0, cf = cu - ci;
-      const winCol = cf > 0.17 && cf < 0.83;
-      const col = s.i * 2 + ci;
-      let o = r0 * this.fb.w + x;
-      for (let r = r0; r < r1; r++, o += this.fb.w) {
-        const h = (yB - r - 0.5) * perPx;
-        let c = body;
-        if (trim && h > hh - 300) c = trim;
-        else if (winCol) {
-          const fl = h * INV_FLOOR, f = fl | 0, fy = fl - f;
-          if (f === 0) { if (fy > 0.1 && fy < 0.72) c = hashI(col >> 1, 0, seed) < 0.7 ? tc.shop : dark; }
-          else if (fy > 0.3 && fy < 0.78) { const hv = hashI(col >> 1, f >> 1, seed); c = hv < litP ? (hv < litH ? tc.litA : tc.litB) : dark; }
-        }
-        d[o] = c;
-      }
-    }
-  }
-
-  /** The face of a taller tower turned toward the camera, at the far edge of segment `s`, from height hLo up to hHi. */
-  private towerFront(s: Seg, th: Theme, seed: number, o2: number, dir: number, hLo: number, hHi: number, fogT: number, haze: Col, camX: number, camY: number): void {
-    const S = s.S2;
-    const xIn = this.fb.w / 2 + (s.cx2 + o2 - camX) * S;
-    const xOut = xIn + dir * 3.5 * ROAD_W * S;
-    const yb = this.horizon + (camY - s.y2) * S;
-    const yLo = yb - hLo * S, yHi = yb - hHi * S;
-    const tc = this.towerCols(th, seed, fogT, haze);
-    const shade = mix(tc.body, rgb(0x0c0a18), 0.25); // this side faces away from the light
-    let c0 = Math.ceil(Math.min(xIn, xOut) - 0.5), c1 = Math.ceil(Math.max(xIn, xOut) - 0.5);
-    let r0 = Math.ceil(yHi - 0.5), r1 = Math.ceil(yLo - 0.5);
-    if (c0 < 0) c0 = 0;
-    if (c1 > this.fb.w) c1 = this.fb.w;
-    if (r0 < 0) r0 = 0;
-    if (r1 > this.fb.h) r1 = this.fb.h;
-    if (c1 <= c0 || r1 <= r0) return;
-    const d = this.fb.data;
-    if (FLOOR_H * S < 2.2) {
-      const c = mix(shade, tc.litA, 0.12);
-      for (let r = r0; r < r1; r++) d.fill(c, r * this.fb.w + c0, r * this.fb.w + c1);
-      return;
-    }
-    const inv = 1 / S;
-    for (let x = c0; x < c1; x++) {
-      const lat = Math.abs(x + 0.5 - xIn) * inv / WIN_COL;
-      const ci = lat | 0, cf = lat - ci;
-      const winCol = cf > 0.2 && cf < 0.8;
-      let o = r0 * this.fb.w + x;
-      for (let r = r0; r < r1; r++, o += this.fb.w) {
-        const h = (yb - r - 0.5) * inv;
-        let c = shade;
-        if (tc.trim && h > hHi - 300) c = tc.trim;
-        else if (winCol) {
-          const fl = h * INV_FLOOR, f = fl | 0, fy = fl - f;
-          if (f > 0 && fy > 0.3 && fy < 0.78) { const hv = hashI(ci + 7777, f, seed); c = hv < tc.litP ? (hv < tc.litP * 0.5 ? tc.litA : tc.litB) : tc.dark; }
-        }
-        d[o] = c;
-      }
-    }
-  }
-
-  /** The tunnel mouth: a wide block of building across the road with the opening framed in neon. */
-  private portal(s: Seg, n: Seg, th: Theme, fogT: number, haze: Col, camX: number, camY: number): void {
-    const S = s.S2;
-    if (S <= 0) return;
-    const xc = this.fb.w / 2 + (s.cx2 + s.oC2 - camX) * S, yb = this.horizon + (camY - s.y2) * S;
-    const tw = TUN_W * ROAD_W * S, oh = TUN_H * S, pw = PORTAL_W * ROAD_W * S, ph = PORTAL_H * S;
-    const tc = this.towerCols(th, (0x5a17 + n.i * 97) | 1, fogT, haze);
-    const oxL = xc - tw, oxR = xc + tw, oyT = yb - oh;
-    const c0 = Math.max(0, Math.ceil(xc - pw - 0.5)), c1 = Math.min(this.fb.w, Math.ceil(xc + pw - 0.5));
-    const r0 = Math.max(0, Math.ceil(yb - ph - 0.5)), r1 = Math.min(this.fb.h, Math.ceil(yb - 0.5));
-    if (c1 <= c0 || r1 <= r0) return;
-    const d = this.fb.data;
-    const fine = FLOOR_H * S >= 2.2;
-    const inv = 1 / S, seed = n.i * 131;
-    const concrete = mix(tc.body, rgb(0x6a6488), 0.25);
-    for (let r = r0; r < r1; r++) {
-      const h = (yb - r - 0.5) * inv;
-      const open = r + 0.5 > oyT;
-      let o = r * this.fb.w + c0;
-      const fl = h * INV_FLOOR, f = fl | 0, fy = fl - f;
-      const winRow = fine && h > TUN_H + 700 && fy > 0.3 && fy < 0.78;
-      for (let x = c0; x < c1; x++, o++) {
-        if (open && x + 0.5 > oxL && x + 0.5 < oxR) continue;
-        let c = h < TUN_H + 700 ? concrete : fine ? tc.body : tc.far;
-        if (winRow) {
-          const lat = (x + 0.5 - xc) * inv / WIN_COL + 1000;
-          const ci = lat | 0, cf = lat - ci;
-          if (cf > 0.2 && cf < 0.8) { const hv = hashI(ci, f, seed); c = hv < tc.litP ? (hv < tc.litP * 0.5 ? tc.litA : tc.litB) : tc.dark; }
-        }
-        d[o] = c;
-      }
-    }
-    // neon frame round the opening and along the roof line
-    const nk = th.neon ?? NEON_DEF;
-    const a = mix(nk[0], haze, fogT * 0.55), b = mix(nk[1 % nk.length], haze, fogT * 0.55);
-    const t = Math.max(1, 150 * S), g = Math.max(1, 90 * S);
-    const fb = this.fb;
-    fb.rect(oxL - t, oyT - t, t, oh + t, a);
-    fb.rect(oxR, oyT - t, t, oh + t, a);
-    fb.rect(oxL - t, oyT - t, oxR - oxL + 2 * t, t, a);
-    fb.rect(oxL - t - g - t, oyT - t - g - t, t, oh + t + g + t, b);
-    fb.rect(oxR + t + g, oyT - t - g - t, t, oh + t + g + t, b);
-    fb.rect(oxL - t - g - t, oyT - t - g - t, oxR - oxL + 4 * t + 2 * g, t, b);
-    fb.rect(xc - pw, yb - ph, 2 * pw, t, b);
-  }
-
-  /** Inside a tunnel: tiled walls with a neon strip down each side, a dark ceiling with a lamp every 4 segments. */
-  private tunnelBox(s: Seg, th: Theme, fogT: number, haze: Col, camX: number, camY: number): void {
-    const fb = this.fb;
-    const TW = TUN_W * ROAD_W;
-    const S1 = s.S1, S2 = s.S2;
-    const c1 = this.fb.w / 2 + (s.cx1 + s.oC1 - camX) * S1, c2 = this.fb.w / 2 + (s.cx2 + s.oC2 - camX) * S2;
-    const xl1 = c1 - TW * S1, xr1 = c1 + TW * S1, xl2 = c2 - TW * S2, xr2 = c2 + TW * S2;
-    const yb1 = this.horizon + (camY - s.y1) * S1, yb2 = this.horizon + (camY - s.y2) * S2;
-    const H1 = TUN_H * S1, H2 = TUN_H * S2;
-    const f = (c: Col, k = 1) => (fogT > 0.003 ? mix(c, haze, Math.min(1, fogT * k)) : c);
-    fb.poly([xl1, yb1 - H1, xl2, yb2 - H2, xr2, yb2 - H2, xr1, yb1 - H1], f(TUN_CEIL));
-    const nk = th.neon ?? NEON_DEF;
-    const panel = (s.i >> 1) & 1 ? TUN_TILE_A : TUN_TILE_B;
-    const band = (a0: number, a1: number, cl: Col, cr: Col) => {
-      fb.poly([xl1, yb1 - H1 * a0, xl2, yb2 - H2 * a0, xl2, yb2 - H2 * a1, xl1, yb1 - H1 * a1], cl);
-      fb.poly([xr1, yb1 - H1 * a0, xr2, yb2 - H2 * a0, xr2, yb2 - H2 * a1, xr1, yb1 - H1 * a1], cr);
-    };
-    band(0, 0.12, f(TUN_KERB), f(TUN_KERB));
-    band(0.12, 0.57, f(panel), f(panel));
-    band(0.57, 0.62, f(nk[1 % nk.length], 0.45), f(nk[0], 0.45));
-    band(0.62, 1, f(TUN_UPPER), f(TUN_UPPER));
-    if (s.i % 4 === 0) {
-      // lamps over the first half of the segment: a bar across the ceiling and one high on each wall
-      const zm = s.cz1 + SEG_LEN * 0.5;
-      if (zm <= 20) return;
-      const Sm = this.focal / zm;
-      const cm = this.fb.w / 2 + ((s.cx1 + s.cx2) / 2 + (s.oC1 + s.oC2) / 2 - camX) * Sm;
-      const ybm = this.horizon + (camY - (s.y1 + s.y2) / 2) * Sm, Hm = TUN_H * Sm;
-      const yt1 = yb1 - H1, ym = ybm - Hm;
-      const lw = TW * 0.22, gw = TW * 0.34;
-      fb.poly([c1 - gw * S1, yt1, cm - gw * Sm, ym, cm + gw * Sm, ym, c1 + gw * S1, yt1], f(mix(TUN_CEIL, TUN_LAMP_GLOW, 0.7), 0.6));
-      fb.poly([c1 - lw * S1, yt1, cm - lw * Sm, ym, cm + lw * Sm, ym, c1 + lw * S1, yt1], f(TUN_LAMP, 0.4));
-      const lamp = f(TUN_LAMP, 0.4), glow = f(mix(TUN_UPPER, TUN_LAMP_GLOW, 0.8), 0.6);
-      const xlm = cm - TW * Sm, xrm = cm + TW * Sm;
-      for (const [a0, a1, c] of [[0.71, 0.83, glow], [0.74, 0.8, lamp]] as [number, number, Col][]) {
-        fb.poly([xl1, yb1 - H1 * a0, xlm, ybm - Hm * a0, xlm, ybm - Hm * a1, xl1, yb1 - H1 * a1], c);
-        fb.poly([xr1, yb1 - H1 * a0, xrm, ybm - Hm * a0, xrm, ybm - Hm * a1, xr1, yb1 - H1 * a1], c);
-      }
-    }
-  }
 
   // --------------------------------------------------------- painted slopes
   private q8 = [0, 0, 0, 0, 0, 0, 0, 0];

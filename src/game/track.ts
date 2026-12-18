@@ -15,6 +15,7 @@ import type { HighwaySection } from "./thunder";
 import type { ValleyStop } from './valley';
 import type { GoldSite } from './gold-rush';
 import type { RangePlot } from './gold-country';
+import type { NeonSection, NeonSite } from './neon-city';
 import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
@@ -79,6 +80,9 @@ export interface Seg {
   chequer: boolean;  // painted start / finish line
   /** Inside a tunnel (walls + ceiling; the first one has the tunnel mouth in front of it). */
   tunnel: boolean;
+  neonTunnel?: 1 | 2 | 3;
+  neon?: NeonSection;
+  neonSite?: NeonSite;
   /** City stages: which tower stands beside the road here (left / right; 0 = alley or none). */
   bL: number; bR: number;
   // projection scratch
@@ -850,8 +854,9 @@ class Road {
       // land side, between the road and the wall
       const look = !!th.terrain;
       // Fork medians below use the RNG state left by the last stage. Roll the
-      // usual selections for Gold Rush, but let dressGold place its own props.
-      const scatter = s.theme !== 12;
+      // usual selections for Gold Rush and Neon, but let their street plans
+      // place the actual props. City wall signs are candidates for the plan.
+      const scatter = s.theme !== 12 && s.theme !== 10;
       // stages with grouped scenery: buildings and palms gather in small clusters with free stretches between them
       const grp = th.groups ? vnoise(i / 26, s.theme + 60) : 1;
       if (!look && (i % 5 === 0 || (th.wall === "town" && i % 4 === 0))) {

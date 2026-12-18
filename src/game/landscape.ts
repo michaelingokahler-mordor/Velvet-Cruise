@@ -7,6 +7,7 @@ import { carveVineyard, dressVineyard, type VineyardSection } from './vineyard';
 import { dressHighway } from './thunder';
 import { carveValley, dressValley, type ValleySurface } from './valley';
 import { dressGold, type GoldSurface } from './gold-rush';
+import { dressNeon } from './neon-city';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -114,6 +115,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       end++;
     }
     if(node===5)yield* dressHighway(segs,first,end);
+    if(node===10)yield* dressNeon(segs,first,end,finish??end);
     if(!st){first=end;continue;}
     const goal=finish??end;
     for(let i=first;i<end;i++) {

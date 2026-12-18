@@ -212,13 +212,16 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
         put(213,'sign_left',1.75,1);
         put(39,'desert_bush',2.64,.95);
         put(92,'rock_dark',2.94,.97);
-        put(155,'city_lamp_lit',2.63,.88);
-        put(191,'neon_palm_lit',2.73,.88);
+        put(124,'city_lamp_lit',2.65,.85);
+        put(166,'city_lamp_lit',2.58,.95);
       }else{
         put(21,'rock_dark',3.42,.97);
-        put(168,'city_lamp_lit',2.76,.86);
-        put(196,'neon_palm_lit',3.25,.84);
-        put(218,'city_lamp_lit',2.76,.94);
+        // The repair shop leads into a lit city marker. Keep it on the
+        // left verge even while the other branch is the planned route.
+        const s=segs[f.end-25],dist=4.8;
+        s.neonSite={kind:'welcome',x:-dist,y:coveHeight(s.landscape!.left,dist*ROAD_W),br,scale:4.25};
+        put(67,'city_lamp_lit',2.98,.83);
+        put(224,'city_lamp_lit',2.57,.96);
       }
     }else if(inner) {
       put(30,'rock_dark',2.76,.85);
