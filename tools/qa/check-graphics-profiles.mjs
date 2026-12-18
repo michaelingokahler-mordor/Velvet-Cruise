@@ -107,7 +107,7 @@ test('endingAnchorsUseLogicalSpriteHeights',()=>{
   scene.bank={get:name=>({w:32*density,h:40*density,density,data:new Uint32Array(32*40*density*density)})};
   scene.fb=new Proxy({},{get:(_,name)=>(...args)=>{if(name==='blit')draws.push(args.slice(1));}});
   scene.fin={entry:'rise',clip:130,rest:100,trophy:'trophy',bg:'bg',glow:'glow',cols:[0xffffff]};
-  scene.modeT=scene.time2=2.6;scene.nextRocket=Infinity;scene.endStep=2;
+  scene.modeT=scene.time2=2.6;scene.nextRocket=Infinity;scene.finTrophyPlayed=true;
   scene.finaleScene=()=>{};scene.input2={hit:()=>false};
   scene.lady={update:()=>{},draw:(_,x,y)=>draws.push(['head',x,y])};
   scene.ending(0,[]);return draws;

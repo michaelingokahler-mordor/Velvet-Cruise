@@ -243,7 +243,10 @@ class MainScene extends Phaser.Scene {
   private finLanded = false;
   private finFlash = 0;
   private nextRocket = 0;
-  private endStep = 0;
+  // The passenger speaks before the trophy settles. Each cue fires once independently.
+  private finTrophyPlayed = false;
+  private finSpoken = false;
+  private finFanfarePlayed = false;
   // rankings
   private rankSel = 0;
   private rankDiff = 1;
@@ -1623,7 +1626,9 @@ class MainScene extends Phaser.Scene {
     this.rockets = [];
     this.confetti = [];
     this.nextRocket = 2.7;
-    this.endStep = 0;
+    this.finTrophyPlayed = false;
+    this.finSpoken = false;
+    this.finFanfarePlayed = false;
     this.lady.box = null;
   }
 
@@ -1681,8 +1686,8 @@ class MainScene extends Phaser.Scene {
         }
       }
     }
-    if (this.endStep === 0 && tt > TR0 + 0.6) { this.endStep = 1; this.audio.trophy(); }
-    if (this.endStep === 1 && tt > TR1) { this.endStep = 2; this.audio.fanfare(); }
+    if (!this.finTrophyPlayed && tt > TR0 + 0.6) { this.finTrophyPlayed = true; this.audio.trophy(); }
+    if (!this.finFanfarePlayed && tt >= TR1) { this.finFanfarePlayed = true; this.audio.fanfare(); }
     // ---- fireworks
     if (tt > this.nextRocket) {
       this.nextRocket = tt + F.every[0] + Math.random() * F.every[1];
@@ -1794,8 +1799,8 @@ class MainScene extends Phaser.Scene {
       fb.rectA(0, 0, W, H, rgb(F.cols[0]), this.finFlash * 0.7);
     }
     // ---- she has something to say about it
-    if (this.endStep < 3 && tt > LAND + 0.3) {
-      this.endStep = 3;
+    if (!this.finSpoken && tt > LAND + 0.3) {
+      this.finSpoken = true;
       const lv = this.lady.level;
       this.lady.say(lv >= 2 ? "love" : lv === 1 ? "love" : "scared", true, F.lines[lv]);
       if (lv >= 2) this.lady.burst(lv === 3 ? 16 : 8);
