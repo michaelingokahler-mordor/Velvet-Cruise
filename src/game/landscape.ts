@@ -8,6 +8,7 @@ import { dressHighway } from './thunder';
 import { carveValley, dressValley, type ValleySurface } from './valley';
 import { dressGold, type GoldSurface } from './gold-rush';
 import { dressNeon } from './neon-city';
+import { carveDesert, dressDesert, type DesertSurface } from './desert';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -51,7 +52,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; valley?:ValleySurface; gold?:GoldSurface }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; desert?:DesertSurface; valley?:ValleySurface; gold?:GoldSurface }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -123,6 +124,10 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if ((i-first)%96===0) yield;
       s.landscape={left:section(s,first,end,st,false)};
       if(st.both)s.landscape.right=section(s,first,end,st,true);
+      if(node===8) {
+        carveDesert(s.landscape.left,i-first,end-first,false);
+        carveDesert(s.landscape.right!,i-first,end-first,true);
+      }
       if(node===9) {
         carveValley(s.landscape.left,i-first,end-first,false);
         carveValley(s.landscape.right!,i-first,end-first,true);
@@ -145,6 +150,11 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(node===13)s.sprites=s.sprites.map(p=>p.name==='sea_stack'?{...p,name:'lake_rock',scale:2.1}:p);
     }
     yield;
+    if(node===8) {
+      yield* dressDesert(segs,first,end);
+      first=end;
+      continue;
+    }
     if(node===9) {
       yield* dressValley(segs,first,end);
       first=end;
@@ -184,7 +194,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         const clearing=node===11&&vnoise(m/210,right?954:953)<.38;
         if(!clearing&&cellRand(key,node+822)>.24) {
           const tree=st.trees[k%st.trees.length];
-          add(m,tree,g.points[1].x+offset,node===8?2.1:2.35,right);
+          add(m,tree,g.points[1].x+offset,2.35,right);
           add(m+13,st.trees[(k+1)%st.trees.length],ground(m+13,right)!.points[1].x+offset+1400,1.95,right);
         }
         add(m-12,st.shrubs[k%st.shrubs.length],ground(m-12,right)!.points[1].x+900+offset*.25,2.1,right,true);
@@ -266,7 +276,6 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       plot(first+3040,['cabin_lit','fern','log'],true,3.55);
       yield* redwoodGroves(segs,first,end,add);
     }
-    if(node===8)for(let k=0;k<2;k++)plot(first+1200+k*3300,['gas_station','cactus','barrels'],k%2===1,2.25);
     if(node===11){
       // Small settlements in the open stretches between the three cuts.
       // Street plots can follow the grade of the ascent and descent.

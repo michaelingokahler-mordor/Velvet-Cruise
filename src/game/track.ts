@@ -16,6 +16,8 @@ import type { ValleyStop } from './valley';
 import type { GoldSite } from './gold-rush';
 import type { RangePlot } from './gold-country';
 import type { NeonSection, NeonSite } from './neon-city';
+import type { DesertSite } from './desert';
+import { desertHit } from './desert-contact';
 import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
@@ -83,6 +85,7 @@ export interface Seg {
   neonTunnel?: 1 | 2 | 3;
   neon?: NeonSection;
   neonSite?: NeonSite;
+  desertSite?: DesertSite;
   /** City stages: which tower stands beside the road here (left / right; 0 = alley or none). */
   bL: number; bR: number;
   // projection scratch
@@ -535,11 +538,15 @@ class Road {
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
       const s=segs[i],g=s.cove??s.bluffs??s.landscape?.left;
-      const x=(redwood ? 4 : vineyard ? 3.7 : Math.max(3.2,s.wallOff+1.2))*ROAD_W;
+      // Keep the highway board just behind its low barrier, within view
+      // of the far lane. The flat desert apron fits a wider board for dusty days.
+      const desert=s.theme===8;
+      const setback=s.highway ? s.wallOff+.82 : Math.max(3.2,s.wallOff+1.2);
+      const x=(desert ? 2.7 : redwood ? 4 : vineyard ? 3.7 : setback)*ROAD_W;
       let y=0;
       if(g)for(let k=1;k<g.points.length;k++)if(x<=g.points[k].x){const a=g.points[k-1],b=g.points[k];y=a.h+(b.h-a.h)*(x-a.x)/(b.x-a.x);break;}
       // Empty segments share EMPTY; never append cosmetic signs to that array.
-      s.sprites=[...s.sprites,{name:'fork_sign',x:-x/ROAD_W,y,scale:3.2,flip:false,hit:0,destinations:[fork.left,fork.right]}];
+      s.sprites=[...s.sprites,{name:'fork_sign',x:-x/ROAD_W,y,scale:desert ? 4.4 : 3.2,flip:false,hit:0,destinations:[fork.left,fork.right]}];
     }
   }
 
@@ -561,6 +568,11 @@ class Road {
 
   private prop(seg: Seg, name: string, x: number, y = 0, flip = false, br?: number): void {
     const info = PROP_INFO[name] ?? { scale: 1.6, solid: false, hit: 0 };
+    // joinGate also places spectators after the terrain has been dressed.
+    if (seg.theme === 8 && name === "crowd") {
+      this.put(seg, { name, x: Math.sign(x)*1.73, y, scale: info.scale, flip, hit: desertHit(name,info.scale), br });
+      return;
+    }
     this.put(seg, { name, x, y, scale: info.scale, flip, hit: info.solid ? info.hit : 0, br });
   }
 
@@ -854,9 +866,9 @@ class Road {
       // land side, between the road and the wall
       const look = !!th.terrain;
       // Fork medians below use the RNG state left by the last stage. Roll the
-      // usual selections for Gold Rush and Neon, but let their street plans
+      // usual selections for the custom stages, but let their own plans
       // place the actual props. City wall signs are candidates for the plan.
-      const scatter = s.theme !== 12 && s.theme !== 10;
+      const scatter = s.theme !== 12 && s.theme !== 10 && s.theme !== 8;
       // stages with grouped scenery: buildings and palms gather in small clusters with free stretches between them
       const grp = th.groups ? vnoise(i / 26, s.theme + 60) : 1;
       if (!look && (i % 5 === 0 || (th.wall === "town" && i % 4 === 0))) {
@@ -965,9 +977,9 @@ class Road {
         for (let k = 1; k <= 3; k++) {
           const s = segs[i - 40 * k + 20];
           if (!s || s.i < from || s.tunnel) continue;
-          // Incoming valley and city warnings belong to a specific arm.
+          // Highway, desert and valley exits have arm-specific warnings.
           // They are placed in dressFork even when that arm is not preselected.
-          if (s.fork>=0 && (s.theme===8 || s.theme===9) && s.theme!==segs[i].theme) continue;
+          if (s.fork>=0 && (s.theme===5 || s.theme===8 || s.theme===9) && s.theme!==segs[i].theme) continue;
           if (c < 0) this.prop(s, "sign_left", this.clearance("sign_left", roadEdge));
           else this.prop(s, "sign_right", -this.clearance("sign_right", roadEdge));
         }

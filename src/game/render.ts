@@ -16,6 +16,10 @@ import type { Race, Car } from "./race";
 import { coveHeight, type CovePoint } from "./cove";
 import { vineyardFace } from './vineyard';
 import { valleyFace } from './valley-ground';
+import { desertFace, stationDrive } from './desert-ground';
+import { desertDust } from './desert-dust';
+import { desertMesa } from './desert-mesas';
+import { drawDesertStation } from './desert-station';
 import { valleySite } from './valley-sites';
 import { valleySky, valleyHorizon } from './valley-horizon';
 import { towArt } from './valley-tow';
@@ -415,7 +419,13 @@ export class Renderer {
     if (inst.y > 0 && dw < 5) return;
     if (dw < 10 && inst.name.startsWith("cove_tuft")) return;   // grass groups are details: they vanish before they turn into specks
     // a soft contact shadow ties vegetation, rocks and houses to the ground (the sun is ahead-right, so it falls left)
-    if(field&&inst.name==='vineyard_tractor') {
+    if(s.theme===8&&dw>5&&/^(saguaro|cactus|red_rock|mesa_rock|desert_bush|tumbleweed)$/.test(art)) {
+      const tall=art==='saguaro',w=dw*(tall?.48:.83),h=Math.max(1,dw*.062);
+      this.fb.rectA(x-w*(tall?1.39:.82),y-1,w*(tall?1.72:1.24),h,rgb(0x812d36),.29*(1-fogT));
+      this.fb.rectA(x-w*.53,y-1,w*.86,Math.max(1,h*.65),rgb(0x612942),.42*(1-fogT));
+      const pale=s.landscape?.left.desert?.pale;
+      if(pale&&art.endsWith('rock'))tint=[tint[0]+pale*.12,tint[1]+pale*.34,tint[2]+pale*.35];
+    } else if(field&&inst.name==='vineyard_tractor') {
       this.fb.rectA(x-dw*.48,y-1,dw*.9,Math.max(1,dw*.031),SHADOW_COL,.45*(1-fogT));
     } else if(s.theme===11 && dw>7 && SHADOWED.test(art) && !art.startsWith('snow_drift')) {
       // Broken contact shadow with a blue penumbra, away from the warm sky.
@@ -564,7 +574,7 @@ export class Renderer {
     const snowW = (st.from===11 ? 1-st.t : 0) + (st.to===11 ? st.t : 0);
     this.rainAmt = rain;
     // fog and dust swallow the distance
-    const thick = Math.max(fogW, sandW * 0.85, rain * 0.3, snowW * 0.26);
+    const thick = Math.max(fogW, sandW * (.34+.08*race.gustAmt), rain * 0.3, snowW * 0.26);
     const camY = race.playerY + CAM_H;
     const thA = THEMES[st.from], thB = THEMES[st.to];
     const blendT = st.t;
@@ -734,9 +744,9 @@ export class Renderer {
     }
   }
 
-  /** Sand haze stays cheap; the HUD windsock carries direction and strength. */
+  /** A light veil above the separate ground-level plumes. */
   private sandstorm(k: number, haze: Col): void {
-    this.logical.rectA(0, 0, W, H, mix(haze, rgb(0xc07840), .4), .1 * k);
+    this.logical.rectA(0, 0, W, H, mix(haze, rgb(0xc07840), .4), .035 * k);
   }
 
   /** Snowfall: big soft flakes close by, small ones far off, all swaying and drifting with the steering. */
@@ -928,6 +938,21 @@ export class Renderer {
   private segSprites(s: Seg, cars: Car[] | undefined, camX: number, camY: number, camZ: number, tint: number[], fogT: number, haze: Col, props = true): void {
     if (this.boatZ >= s.i * SEG_LEN && this.boatZ < (s.i + 1) * SEG_LEN && !s.tunnel) this.sailboat(s, camX, camY, camZ, fogT, haze);
     const sp = s.sprites;
+    if(props&&s.desertSite){
+      const {x,y,scale,kind}=s.desertSite;
+      if(kind==='station'){
+        drawDesertStation(this.fb,s,this.scale,tint,fogT,haze,(s.cz1-PLAYER_Z)/SEG_LEN,this.race!.windCue.side);
+      }else{
+        const center=s.X1+x*s.W1,radius=104*scale*SPR_S*s.S1;
+        if(center+radius>=0&&center-radius<this.fb.w){
+          let art=desertMesa(kind,this.scale),size=scale*SPR_S*s.S1/this.scale;
+          while(art.mip&&size<.6){art=art.mip;size*=2;}
+          this.fb.blit(art,center,s.Y1-y*s.S1,size,{tr:tint[0],tg:tint[1],tb:tint[2],fog:fogT,fogCol:haze});
+        }
+      }
+    }
+    const desert=props&&s.landscape?.left.desert;
+    if(desert)desertDust(this.fb,s,desert.z,this.time,this.race!.windCue,fogT);
     if(props&&s.neonSite){
       const {x,scale,kind,br,y=0}=s.neonSite;
       const center=this.fb.w/2+(s.cx1+this.off(s,br)-camX)*s.S1+x*s.W1;
@@ -1215,6 +1240,11 @@ export class Renderer {
       q[0]=A[0];q[1]=A[1];q[2]=B[0]+(B[0]-A[0])*SEAM;q[3]=B[1]+(B[1]-A[1])*SEAM;
       q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
+    if(a.desert&&b.desert){
+      for(let k=5;k>=0;k--)desertFace(a,b,k,(a.points[k+1].x-a.points[k].x)*s.S1,band,right);
+      if(right&&a.desert.apron)stationDrive(fb,s,a.desert.z,f);
+      return;
+    }
     if(a.gold&&b.gold){
       for(let k=5;k>=0;k--)goldFace(a,b,k,(a.points[k+1].x-a.points[k].x)*s.S1,band);
       if(a.gold.rail)railEdges(fb,a,b,point,f,s.S1,s.S2);

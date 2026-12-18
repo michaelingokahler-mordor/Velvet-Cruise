@@ -150,7 +150,7 @@ export class Hud {
 export function drawWindIndicator(fb: DrawSurface, race: Race, time: number): void {
   const weather = race.weatherAmt('sand');
   if (weather < .02 || race.tunnelAmt > .95 || race.playerSeg.tunnel || (race.state !== 'race' && race.state !== 'countdown')) return;
-  const side = race.gust / .46, forward = race.windForward;
+  const {side,forward} = race.windCue;
   const strength = Math.min(1, Math.hypot(side, forward));
   const px = W - 22, py = 85;
   fb.rectA(W - 41, 71, 36, 38, C.ink, .48 * weather);

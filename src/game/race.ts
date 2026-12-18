@@ -15,7 +15,7 @@ import { carLights } from "./lights";
 import { WeatherRoof } from "./roof";
 import { gradePhysics } from './grade';
 import { RADAR_TRIGGER, SPEED_LIMIT } from './thunder';
-import { neonContact } from './neon-contact';
+import { neonContact as sweptContact } from './neon-contact';
 import { blendWeather, npcKeepRight, npcSpeedFactor, windBendFactor, windSpeedFactor, type RoadWeather, type WindVector } from './weather';
 
 export interface Car {
@@ -86,6 +86,7 @@ const PLAYER_LIGHTS_AT = 0.3;  // the player's lights come on this far into dusk
 
 export type RaceState = "countdown" | "race" | "timeup" | "over" | "goal" | "demo";
 
+const windStep = (seed:number) => (seed * 1103515245 + 12345) & 0x7fffffff;
 export class Race {
   readonly track: Track;
   state: RaceState = "countdown";
@@ -168,6 +169,8 @@ export class Race {
   gust = 0;
   /** Signed longitudinal component; positive is tailwind, -1..1. */
   windForward = 0;
+  /** Visual and sound cues lead the rising edge only. No force is applied early. */
+  readonly windCue: WindVector = { side: 0, forward: 0 };
   private gustT = 3;
   private gustDur = 0;
   private gustAngle = Math.PI / 2;
@@ -918,19 +921,21 @@ export class Race {
     // roadside obstacles (and the sign on the nose of a split)
     if (this.roadDist() > 1.08 || (this.fork && !this.forkSide && this.splitAt(pz / SEG_LEN) > 0.5)) {
       const z = pz / SEG_LEN, si = Math.floor(z);
-      // Include a city post crossed between updates, even when it is
-      // already behind the camera's player anchor at the end of the step.
-      const first = this.playerSeg.theme === 10 ? Math.ceil(previousZ) : si;
+      // Include roadside objects crossed during a slow frame. The sign
+      // at a fork nose still uses the original split decision window.
+      const theme = this.playerSeg.theme;
+      const first = theme === 10 || theme === 8 ? Math.min(si, Math.ceil(previousZ)) : si;
       for (let i = first; i < si + 6; i++) {
         const s = this.track.segs[i];
         if (!s) break;
-        if (i < si && s.theme !== 10) continue;
         for (const p of s.sprites) {
           if (p.hit <= 0 || p.y > 50) continue;
+          const sweep = s.theme === 10 || (s.theme === 8 && p.name !== 'fork_sign');
+          if (i < si && !sweep) continue;
           const px = this.propX(p, s);
           const radius = p.hit + PLAYER_HW * 0.8;
-          const hit = s.theme === 10
-            ? neonContact(previousX, previousZ, this.playerX, z, px, i, radius)
+          const hit = sweep
+            ? sweptContact(previousX, previousZ, this.playerX, z, px, i, radius)
             : Math.abs(px - this.playerX) < radius;
           if (hit) {
             if (sp > 0.18) this.crash(true);
@@ -1073,7 +1078,7 @@ export class Race {
   private updateWeather(dt: number): void {
     // Independent wind RNG: lane changes and cosmetic particles cannot change a gust.
     const windRand = () => {
-      this.windSeed = (this.windSeed * 1103515245 + 12345) & 0x7fffffff;
+      this.windSeed = windStep(this.windSeed);
       return this.windSeed / 0x7fffffff;
     };
     this.gustT -= dt;
@@ -1084,9 +1089,23 @@ export class Race {
     const env = this.gustDur > 0 ? Math.sin(Math.PI * Math.max(0, Math.min(1, 1 - this.gustT / this.gustDur))) : 0;
     this.windSide = Math.sin(this.gustAngle) * env;
     this.windLong = Math.cos(this.gustAngle) * env;
-    const wind = this.windAt(this.playerZ);
+    const sand = this.playerSeg.tunnel ? 0 : this.localWeather(this.playerZ).sand;
+    const wind = this.windAt(this.playerZ, sand);
     this.gust = .46 * wind.side;
     this.windForward = wind.forward;
+    const lead = .65;
+    this.windCue.side = wind.side;
+    this.windCue.forward = wind.forward;
+    if (sand && (this.gustDur ? this.gustT > this.gustDur * .5 : this.gustT < lead)) {
+      // Peek at duration and bearing without consuming either random value.
+      const next = windStep(this.windSeed);
+      const duration = this.gustDur || 4 + 2 * next / 0x7fffffff;
+      const angle = this.gustDur ? this.gustAngle : windStep(next) / 0x7fffffff * Math.PI * 2;
+      const elapsed = this.gustDur - this.gustT + lead;
+      const strength = sand * Math.sin(Math.PI * Math.min(.5,elapsed / duration));
+      this.windCue.side = Math.sin(angle) * strength;
+      this.windCue.forward = Math.cos(angle) * strength;
+    }
     // thunderstorm: lightning every few seconds, thunder rolls in after it
     const rain = this.weatherAmt("rain");
     this.flash = Math.max(0, this.flash - dt * 3.2);

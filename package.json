@@ -23,6 +23,7 @@
     "qa:redwood": "node tools/qa/check-redwood-pass.mjs",
     "qa:vineyard": "node tools/qa/check-vineyard-valley.mjs",
     "qa:thunder": "node tools/qa/check-thunder-highway.mjs",
+    "qa:desert": "node tools/qa/check-painted-desert.mjs && node tools/qa/check-desert-contacts.mjs && node tools/qa/check-desert-forks.mjs",
     "qa:valley": "node tools/qa/check-death-valley.mjs",
     "qa:gold": "node tools/qa/check-gold-rush.mjs",
     "qa:neon": "node tools/qa/check-neon-city.mjs && node tools/qa/check-neon-contacts.mjs",

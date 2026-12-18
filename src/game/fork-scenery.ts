@@ -160,11 +160,73 @@ function redwoodGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   }
 }
 
+// The wash dries out on the way in. On the way out the same red rock
+// gives way to bare trees and dark stone, or to the snow line on the pass.
+function desertGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
+  const dst = br < 0 ? f.left : f.right;
+  const put = (offset: number, name: string, dist: number, size = 1) =>
+    plant(segs, f.gate + offset, br, inner, name, dist, size);
+  if (dst === 8) {
+    if (inner) {
+      put(38, 'grass_a', 2.56, .86);
+      put(78, 'rock_b', 3.05, .86);
+      put(91, 'rock_a', 2.67, .62);
+      put(129, 'desert_bush', 2.83, .8);
+      put(203, 'sign_left', 2.14);
+    } else {
+      put(35, 'bush_f', 3.05, .88);
+      put(84, 'rock_b', 3.49, 1.1);
+      put(101, 'grass_a', 2.62, .75);
+      put(133, 'red_rock', 3.64, 1.09);
+      put(143, 'desert_bush', 2.81, .78);
+      put(180, 'saguaro', 3.26, .91);
+      put(211, 'desert_bush', 2.74, .88);
+    }
+    return;
+  }
+  // Both roads from the desert start with a right bend. Keep the left
+  // verge of each arm clear in front of its two warning signs.
+  if (dst === 9) {
+    if (inner) {
+      put(39, 'desert_bush', 2.62, .85);
+      put(86, 'red_rock', 2.84, .77);
+      put(143, 'rock_dark', 2.67, .85);
+      put(191, 'dead_tree', 2.97, .91);
+    } else {
+      put(-38, 'desert_bush', 2.74, .76);
+      put(22, 'cactus', 2.87, .88);
+      put(74, 'red_rock', 3.24, 1.34);
+      put(81, 'desert_bush', 2.86, .86);
+      put(111, 'rock_dark', 3.31, 1.08);
+      put(188, 'sign_right', 1.75);
+      put(228, 'sign_right', 1.75);
+    }
+  } else if (inner) {
+    put(34, 'desert_bush', 2.71, .73);
+    put(62, 'rock_b', 3.11, .83);
+    put(113, 'snow_rock', 2.85, .86);
+    put(188, 'sign_right', 2.14);
+    put(228, 'sign_right', 2.14);
+  } else {
+    put(-52, 'desert_bush', 2.81, .82);
+    put(-18, 'red_rock', 3.24, .82);
+    put(42, 'bluff_rock_c', 3.45, .97);
+    put(74, 'desert_bush', 2.72, .62);
+    put(86, 'summit_rock_a', 3.44, 1.14);
+    put(129, 'snow_drift', 2.68, .94);
+    put(151, 'snow_fir', 3.92, .76);
+    put(182, 'snow_rock', 2.98, 1.08);
+    put(204, 'snow_pine', 3.48, .98);
+    put(217, 'snow_pole', 2.06, .94);
+  }
+}
+
 function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   const src = segs[f.start].theme, dst = br < 0 ? f.left : f.right;
   if (!inner && br > 0 && THEMES[src].side !== 'land') return; // open beach
   const lakeSide = br === (inner ? -1 : 1) && THEMES[dst].noRail;
   const seed = 1401 + 17 * dst + (inner ? 0 : 7);
+  if (src === 8 || dst === 8) return desertGroves(segs, f, br, inner);
   if(src===11&&dst===12){
     // The timberline ends earlier on the dry side of the pass.
     const put=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,inner,name,x,scale);
@@ -185,29 +247,9 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
     }
     return;
   }
-  // Both roads from the desert start with a right bend. The chevrons
-  // face the same direction but stand on the left verge of each arm.
-  if(src===8&&dst===11&&inner){
-    for(const d of [188,228])plant(segs,f.gate+d,br,true,'sign_right',1.75,1);
-  }
-  if(dst===9||src===9) {
+  if(src===9) {
     const put=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,inner,name,x,scale);
-    if(dst===9) {
-      if(inner) {
-        put(39,'desert_bush',2.45,.95);
-        put(86,'red_rock',2.84,.77);
-        put(143,'rock_dark',2.47,.85);
-        put(191,'dead_tree',2.67,.85);
-      }else{
-        put(188,'sign_right',1.75,1);
-        put(228,'sign_right',1.75,1);
-        put(22,'cactus',2.87,.88);
-        put(74,'red_rock',3.24,1.34);
-        put(81,'desert_bush',2.86,1.13);
-        put(154,'rock_dark',3.31,1.08);
-        put(200,'desert_bush',2.95,.76);
-      }
-    }else if(dst===10) {
+    if(dst===10) {
       if(inner){
         put(213,'sign_left',1.75,1);
         put(39,'desert_bush',2.64,.95);
@@ -270,15 +312,9 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   if(src===5&&!inner){
     const verge=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,false,name,x,scale);
     verge(29,'bush_f',2.93,1.1);
-    if(dst===8){
-      verge(81,'rock_b',3.5,1.3);verge(124,'desert_bush',2.72,1.08);
-      verge(135,'red_rock',3.65,1.18);verge(170,'saguaro',3.12,.84);
-      verge(181,'cactus',3.52,.83);verge(213,'desert_bush',2.82,1.04);
-    }else{
-      verge(83,'bush_c',3.23,1.15);verge(113,'olive',3.51,.91);
-      verge(151,'cypress_tall',3.62,.93);verge(160,'cypress_tall',3.13,.77);
-      verge(196,'olive',3.14,1.12);verge(206,'bush_f',2.94,.97);
-    }
+    verge(83,'bush_c',3.23,1.15);verge(113,'olive',3.51,.91);
+    verge(151,'cypress_tall',3.62,.93);verge(160,'cypress_tall',3.13,.77);
+    verge(196,'olive',3.14,1.12);verge(217,'sign_left',1.75,1);
     return;
   }
   for (let k = 0; k < 6; k++) {
@@ -329,6 +365,13 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
   for (let i = f.start; i < f.end; i++) {
     if ((i - f.start) % 48 === 0) yield;
     const s = segs[i], remaining = f.end - 1 - i;
+    // Replace the highway median scatter with the two arm-specific
+    // verges. End the lamps earlier on the dry side and before the bend.
+    if (f.left === 8 && s.sprites.length) {
+      s.sprites = s.sprites.filter(p =>
+        (p.name !== 'bush_a' && p.name !== 'hwy_lamp_lit') ||
+        (p.br === -1 && i < f.gate + 72) || (p.br === 1 && i < f.gate + 175));
+    }
     const blend = smooth((i - f.gate) / (f.end - 1 - f.gate));
     const edge = smooth((i - f.start) / 42) * smooth(remaining / 48);
     // Keep the whole bank inside its half of the median, then flatten the

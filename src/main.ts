@@ -1524,7 +1524,8 @@ class MainScene extends Phaser.Scene {
       const quiet = race.state === "over" || race.crashT > 0;
       this.audio.engine(race.rpm, race.throttle, race.speed / MAX_SPEED, race.tyreSqueal, race.offroad, quiet, race.seaAmt, race.offDepth, race.edge);
       const dry = 1 - race.tunnelAmt; // the storm goes quiet inside a tunnel
-      this.audio.weather(race.weatherAmt("rain") * dry, Math.max(race.weatherAmt("sand"), race.weatherAmt("snow") * 0.55) * dry, race.gustAmt * dry);
+      const cue = race.windCue;
+      this.audio.weather(race.weatherAmt("rain") * dry, Math.max(race.weatherAmt("sand"), race.weatherAmt("snow") * 0.55) * dry, Math.hypot(cue.side,cue.forward) * dry);
       this.audio.tunnel(race.tunnelAmt);
     } else {
       this.audio.engine(0.15, 0, 0, 0, false, true);
