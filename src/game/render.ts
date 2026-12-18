@@ -5,7 +5,7 @@ import { FB, W, H, Col, Spr, mix, rgb } from "../core/fb";
 import { SpriteBank } from "../core/assets";
 import { drawText, textWidth } from "../core/font";
 import { HORIZON, FOCAL, CAM_H, PLAYER_Z, SPR_S, SEG_LEN, ROAD_W, DRAW_DIST, FOG_START, LANES, RAIL_X, MAX_SPEED } from "./config";
-import { THEMES, Theme, OVERHEAD } from "./themes";
+import { THEMES, Theme, OVERHEAD, PROP_INFO } from "./themes";
 import type { Seg, SprInst } from "./track";
 import { neonVenue } from './neon-venues';
 import { neonWheel } from './neon-wheel';
@@ -324,8 +324,8 @@ export class Renderer {
   }
 
   /** The fork sign with the two destinations' icons painted into its empty squares. */
-  private forkSign(left: number, right: number): Spr | undefined {
-    const key = `fork|${left}|${right}`;
+  private forkSign(left: number, right: number, barrier = false): Spr | undefined {
+    const key = `fork|${left}|${right}|${barrier}`;
     let s = this.gateCache.get(key);
     if (s) return s;
     const base = this.bank.get("fork_sign");
@@ -345,6 +345,19 @@ export class Renderer {
     };
     paste(THEMES[left]?.icon ?? 'icon_coast', FORK_ICON_L[0], FORK_ICON_L[1]);
     paste(THEMES[right]?.icon ?? 'icon_coast', FORK_ICON_R[0], FORK_ICON_R[1]);
+    // Only the median is solid. Mark the span between its posts at bumper
+    // height so the space under the overhead arrows never looks driveable.
+    if (barrier) {
+      const d = base.density ?? 1;
+      const rim = rgb(0x262538), red = rgb(0xd43336), white = rgb(0xfff9df);
+      for (let y = 0; y < 9*d; y++) {
+        for (let x = -37*d; x < 37*d; x++) {
+          const edge = y < d || y >= 8*d || x < -36*d || x >= 36*d;
+          const stripe = Math.floor((Math.abs(x + .5) + y) / (7*d)) % 2;
+          data[(base.h - 11*d + y)*base.w + base.w/2 + x] = edge ? rim : stripe ? red : white;
+        }
+      }
+    }
     s = { w: base.w, h: base.h, data, density: base.density??1 };
     this.gateCache.set(key, s);
     return s;
@@ -375,7 +388,7 @@ export class Renderer {
     else if (gateLabel) spr = this.gateSprite(inst.name, gateLabel);
     else if (inst.name === "fork_sign" && s.fork >= 0 && this.race) {
       const f = this.race.track.forks[s.fork];
-      spr = f ? this.forkSign(f.left, f.right) : this.bank.get(inst.name);
+      spr = f ? this.forkSign(f.left, f.right, inst.hit > 0) : this.bank.get(inst.name);
     } else if(art==='wagon'&&s.landscape?.left.gold){
       const z=s.landscape.left.gold.z;
       spr=goldWagon((z>3550&&z<5500)||z%3===0,this.scale);
@@ -419,7 +432,10 @@ export class Renderer {
     let widthRatio=1;
     if(inst.hit&&spr) {
       if(field&&(inst.name==='vines'||inst.name==='winery')||marker) {
-        widthRatio=2*inst.hit*ROAD_W*(spr.density??1)/(inst.scale*SPR_S*spr.w);
+        // Keep the original art width even where a post or building has
+        // a narrower solid base than the painted apron around it.
+        const halfWidth=marker ? PROP_INFO.hwy_lamp_lit.hit : inst.name==='winery' ? PROP_INFO.winery.hit : inst.hit;
+        widthRatio=2*halfWidth*ROAD_W*(spr.density??1)/(inst.scale*SPR_S*spr.w);
       } else if(farm||art!==inst.name&&(alpine||lowRock||forest!==inst.name)){
         widthRatio=(this.bank.get(inst.name)?.w??spr.w)/spr.w;
       }

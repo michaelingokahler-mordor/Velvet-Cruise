@@ -3,7 +3,7 @@
 import { rgb, type Col } from '../core/fb';
 import { carveSnow, type SnowSection } from './snowcap';
 import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
-import { carveVineyard, dressVineyard, type VineyardSection } from './vineyard';
+import { carveVineyard, dressVineyard, fitVineyardProps, type VineyardSection } from './vineyard';
 import { dressHighway } from './thunder';
 import { carveValley, dressValley, type ValleySurface } from './valley';
 import { dressGold, type GoldSurface } from './gold-rush';
@@ -136,6 +136,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       if(node===6) {
         carveVineyard(s.landscape.left,i-first,false);
         carveVineyard(s.landscape.right!,i-first,true);
+        fitVineyardProps(s,i-first);
       }
       if(node===7) {
         carveRedwood(s.landscape.left,i-first,false);

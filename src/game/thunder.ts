@@ -79,8 +79,7 @@ export function* dressHighway(segs:Seg[],first:number,end:number):Generator<void
     });
   }
 
-  // Half-widths in source pixels. The camera's clear margins accommodate
-  // its flash, so only its physical base participates in collisions.
+  // Half-widths at the foot of the posts in logical atlas pixels.
   const sign=(z:number,x:number,scale:number,half:number,radar?:HighwaySection['radar'])=>{
     const s=segs[first+z];
     if(!s?.highway)return;
@@ -88,8 +87,8 @@ export function* dressHighway(segs:Seg[],first:number,end:number):Generator<void
     const hit=half*scale*SPR_S/ROAD_W;
     s.sprites=[...s.sprites,{name:'hwy_sign',x,y:0,scale,flip:false,hit}];
   };
-  for(const [index,z] of ROAD_NUMBERS.entries())sign(z,index%2?-1.92:1.92,2.2,32);
-  sign(LIMIT_SIGN,1.86,3.3,36,'limit');
+  for(const [index,z] of ROAD_NUMBERS.entries())sign(z,index%2?-1.92:1.92,2.2,18);
+  sign(LIMIT_SIGN,1.86,3.3,11,'limit');
   sign(SPEED_CAMERA,1.66,3.2,18,'camera');
 
   // Every site is on the far side of the wall. A signed offset chooses

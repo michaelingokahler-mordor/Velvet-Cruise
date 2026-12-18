@@ -2,7 +2,7 @@
 // occlusion. Glows, shadows and the player's dust are not solid objects.
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-import {rendererModule,loadBanks} from './plus-render-support.mjs';
+import {rendererModule,loadBanks,contactMask} from './plus-render-support.mjs';
 
 const m=await rendererModule(resolve(process.argv[2]??'output/crystal-lake/contacts'));
 const banks=loadBanks(m),dt=1/60,anchor=m.PLAYER_Z/m.SEG_LEN;
@@ -20,25 +20,6 @@ function footprint(bank,p){
   const half=Math.min(art.w/2-row.findIndex(v=>v>>>24),row.findLastIndex(v=>v>>>24)+1-art.w/2);
   assert.ok(half>0&&row.some(v=>v>>>24));
   return half/density*p.scale*m.SPR_S/m.ROAD_W;
-}
-
-function contactMask(mode){
-  const ctx=m.createRenderContext(mode),fb=ctx.fb,view=new m.Renderer(ctx,banks[mode]);
-  const prop=new m.FB(fb.w,fb.h),body=new m.FB(fb.w,fb.h);
-  const sprite=view.sprite.bind(view),blit=fb.blit.bind(fb);
-  let target,mask;
-  fb.blit=(...args)=>{blit(...args);mask?.blit(...args);};
-  view.sprite=(p,...args)=>{mask=p===target?prop:null;sprite(p,...args);mask=null;};
-  return (r,o)=>{
-    target=o.p;prop.clear(0);body.clear(0);
-    const draw=r.drawPlayer;
-    r.drawPlayer=(...args)=>{mask=body;draw.call(r,...args);mask=null;};
-    try {view.render(r);} finally {r.drawPlayer=draw;}
-    let pixels=0;
-    for(let i=0;i<fb.data.length;i++)if(body.data[i]>>>24&&prop.data[i]>>>24)pixels++;
-    assert.ok(pixels>0,mode+' no visible contact with '+label(o));
-    return pixels;
-  };
 }
 
 function drive(track,z,x,speed){
@@ -129,7 +110,7 @@ for(const path of [[0,5,8,11,13],[0,1,6,7,13]]){
   }
   for(const o of samples.values())boundaries(track,o);
   for(const mode of ['classic','plus']){
-    const overlap=contactMask(mode);
+    const overlap=contactMask(m,banks,mode);
     // At full steering lock even the roof and the outermost oar must
     // stay beyond the run-off, allowing for the full car body.
     for(const o of shoreline){

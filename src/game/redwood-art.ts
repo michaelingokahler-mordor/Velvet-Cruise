@@ -39,8 +39,8 @@ export function forestMist(source: Spr, horizon: Col): Spr {
   });
 }
 
-// Only change the art of existing objects on the arm that changes biome.
-// Stage collision data, the opposite exit and the shared median stay intact.
+// Shared by fork dressing and the renderer so the cabin footprint follows
+// the same transition on the forest arm.
 export function forestExitArt(p: SprInst, s: Seg): string {
   const name = p.name, blend = s.forkLand?.blend;
   if (blend === undefined || !p.br || !p.hit) return name;

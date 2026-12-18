@@ -1,7 +1,9 @@
 // Both exits are visible before the driver commits. Build their scenery in
 // world space, independently of the planned route and the gameplay RNG.
 import { mix, rgb, type Col } from '../core/fb';
-import { ROAD_W } from './config';
+import { ROAD_W, SPR_S } from './config';
+import { forestExitArt } from './redwood-art';
+import { fitRoadsideBase } from './roadside-contact';
 import { coveHeight } from './cove';
 import { LANDSCAPES } from './landscape';
 import { valleyFork } from './valley';
@@ -432,6 +434,14 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
     const shore = 1.14 + s.beach + (beach - s.beach) * blend;
     const land: ForkScenery = { left, right, blend, edge, shore };
     s.forkLand = land;
+    // The cabin inherits the old frontage's drawing width, but its foundation
+    // is narrower and off centre. Use the same variant as the renderer.
+    if (s.theme === 2 || s.theme === 6) for (const p of s.sprites) {
+      if (!p.hit || forestExitArt(p,s) !== 'cabin_lit') continue;
+      const width = p.name === 'winery' ? 2 * PROP_INFO.winery.hit * ROAD_W / (p.scale * SPR_S)
+        : p.name === 'shack' ? 104 : 96;
+      fitRoadsideBase(p, 'cabin_lit', width / 104);
+    }
     // The lake lies on the right of either arrival road. Open its inlet in
     // the median from Redwood, or beyond the outside verge from Snowcap.
     if (lake && remaining <= INLET_LENGTH) {

@@ -78,18 +78,21 @@ function inspect(track){
           assert.ok(!g.bridge,'Sign inside cable fan');
           if(g.radar){
             radar.push(g.radar);
-            assert.equal(p.hit,(g.radar==='limit'?36:18)*p.scale*game.SPR_S/game.ROAD_W);
+            assert.equal(p.hit,(g.radar==='limit'?11:18)*p.scale*game.SPR_S/game.ROAD_W);
             if(g.radar==='camera')assert.equal(z,SPEED_CAMERA);
             else assert.ok(z<RADAR_TRIGGER-120);
           }else {
-            assert.ok(Math.abs(p.hit-radius(banks.classic.get(p.name),p.scale))<.001);
+            assert.equal(p.hit,18*p.scale*game.SPR_S/game.ROAD_W);
             assert.ok(!signs.length||z-signs.at(-1)>500);
             signs.push(z);
           }
           assert.ok(Math.abs(p.x)-p.hit>=1.40 && Math.abs(p.x)+p.hit<(p.x>0?s.wallROff:s.wallOff));
           const nearby=track.segs.slice(s.i-5,s.i+6);
           assert.ok(!nearby.some(t=>t.sprites.some(o=>o!==p&&o.hit&&o.x*p.x>0)),'Conflicting hit at +'+z);
-        }else assert.equal(p.hit,game.PROP_INFO[p.name].hit);
+        }else {
+          const width={hwy_lamp_lit:10,sign_left:6,sign_right:6,crowd:60}[p.name];
+          assert.ok(Math.abs(p.hit-width*p.scale*game.SPR_S/(2*game.ROAD_W))<1e-8,'Contact width '+p.name);
+        }
         assert.equal(p.y,0);
         // Spectators at the checkpoint use a separate crowd strip.
         if(p.name!=='crowd')assert.ok(Math.abs(p.x)-p.hit>=1.18,'Road clearance at +'+z);

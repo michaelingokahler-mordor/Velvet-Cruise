@@ -515,7 +515,7 @@ export const PROP_INFO: Record<string, { scale: number; solid: boolean; hit: num
   dead_tree: { scale: 2.4, solid: true, hit: 0.22 }, tele_pole: { scale: 2.6, solid: true, hit: 0.15 },
   skull_post: { scale: 1.7, solid: true, hit: 0.2 }, rock_dark: { scale: 1.9, solid: true, hit: 0.6 },
   wreck: { scale: 2.0, solid: true, hit: 0.75 }, pump_windmill: { scale: 2.8, solid: true, hit: 0.3 },
-  fork_sign: { scale: 2.2, solid: true, hit: 0.55 },
+  fork_sign: { scale: 2.2, solid: true, hit: 0.32 },
   // snowcap pass
   snow_pine: { scale: 2.6, solid: true, hit: 0.25 }, snow_fir: { scale: 2.4, solid: true, hit: 0.2 },
   snow_rock: { scale: 1.8, solid: true, hit: 0.7 }, snow_drift: { scale: 1.7, solid: false, hit: 0 },

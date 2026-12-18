@@ -67,7 +67,7 @@ for(const [from,to,name,x,scale,flip] of [
 // The two groups beside the gates instead belong to individual branches.
 const nose=track.segs[fork.nose-2];
 assert.ok(nose.sprites.some(p=>p.name==='fork_sign'&&p.hit>0&&!p.x));
-for(const [x,dz,hit] of [[0,-4,true],[0,.5,true],[0,1.1,false],[-1,-4,false],[1,-4,false]]){
+for(const [x,dz,hit] of [[0,-2.01,false],[0,-2,true],[0,0,true],[0,.5,false],[-.38,-1,true],[.38,-1,true],[-.48,-1,false],[.48,-1,false]]){
   const r=drive(nose.i-start-anchor+dz,x,.62);
   r.collide(dt,.62);
   assert.equal(r.crashT>0,hit,'fork nose at '+x+', dz '+dz);

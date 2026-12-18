@@ -1,5 +1,6 @@
 import { rgb, type Col } from '../core/fb';
 import { cellRand } from './terrain';
+import { fitRoadsideBase } from './roadside-contact';
 import type { Seg } from './track';
 
 // All coordinates are in road half-widths, measured left of the centre.
@@ -46,6 +47,7 @@ export function* dressVerge(segs:Seg[],first:number,end:number):Generator<void> 
     const bar=p.name==='shack';
     const name=night?(quiet?'house':villas[house%3]):bar?bars[group%3]:p.name;
     verge(i).facade=name;
+    fitRoadsideBase(p,name);
     house++;
     // Overlap the last apron. Insert paving under previous lamps and paths.
     const from=start?i-10:last;

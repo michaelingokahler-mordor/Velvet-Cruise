@@ -18,6 +18,7 @@ import type { RangePlot } from './gold-country';
 import type { NeonSection, NeonSite } from './neon-city';
 import type { DesertSite } from './desert';
 import { desertHit } from './desert-contact';
+import { fitRoadsideBase } from './roadside-contact';
 import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
@@ -29,6 +30,7 @@ export interface SprInst {
   scale: number;
   flip: boolean;
   hit: number;    // collision half width (road half-widths), 0 = passable
+  hitOffset?: number; // signed displacement of the base from the sprite's centre
   /** In a fork: which road it stands beside (-1 left, 1 right); 0/undefined = the old centre line. */
   br?: number;
   /** Banner text id for gates (overrides the gate's own label). */
@@ -573,7 +575,9 @@ class Road {
       this.put(seg, { name, x: Math.sign(x)*1.73, y, scale: info.scale, flip, hit: desertHit(name,info.scale), br });
       return;
     }
-    this.put(seg, { name, x, y, scale: info.scale, flip, hit: info.solid ? info.hit : 0, br });
+    const p: SprInst = { name, x, y, scale: info.scale, flip, hit: info.solid ? info.hit : 0, br };
+    if (p.hit && (seg.theme <= 7 || seg.theme === 11 || seg.theme === 14)) fitRoadsideBase(p);
+    this.put(seg, p);
   }
 
   private pick(list: [string, number][], r: () => number): string {
@@ -955,7 +959,7 @@ class Road {
           // Keep the lamp and its full hit area, without rerolling scenery.
           if (s.theme === 14 && rh.name === "lamp_lit") {
             const pine = s.sprites.findIndex(p => p.x === x && p.y === 0 &&
-              p.name.startsWith("night_pine") && p.hit <= PROP_INFO[rh.name].hit);
+              p.name.startsWith("night_pine") && PROP_INFO[p.name].hit <= PROP_INFO[rh.name].hit);
             if (pine >= 0) s.sprites.splice(pine, 1);
           }
           this.prop(s, rh.name, x, 0, !!rh.flipRight && x > 0, this.side(s, x));

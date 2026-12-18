@@ -1,4 +1,5 @@
 import {build} from 'esbuild';
+import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -43,4 +44,24 @@ export function loadBanks(m){
  }
  return {classic,plus};
 }
+// Compare the two sprite layers before occlusion, without dust or shadows.
+export function contactMask(m,banks,mode){
+  const ctx=m.createRenderContext(mode),fb=ctx.fb,view=new m.Renderer(ctx,banks[mode]);
+  const prop=new m.FB(fb.w,fb.h),body=new m.FB(fb.w,fb.h);
+  const sprite=view.sprite.bind(view),blit=fb.blit.bind(fb);
+  let target,mask;
+  fb.blit=(...args)=>{blit(...args);mask?.blit(...args);};
+  view.sprite=(p,...args)=>{mask=p===target?prop:null;sprite(p,...args);mask=null;};
+  return (r,o)=>{
+    target=o.p;prop.clear(0);body.clear(0);
+    const draw=r.drawPlayer,seed=r.seed;
+    r.drawPlayer=(...args)=>{mask=body;draw.call(r,...args);mask=null;};
+    try {view.render(r);} finally {r.drawPlayer=draw;r.seed=seed;}
+    let pixels=0;
+    for(let i=0;i<fb.data.length;i++)if(body.data[i]>>>24&&prop.data[i]>>>24)pixels++;
+    assert.ok(pixels>0,mode+' no visible contact with '+o.p.name+' at +'+o.z);
+    return pixels;
+  };
+}
+
 export function saveFrame(fb,file){const png=new PNG({width:fb.w,height:fb.h});png.data=Buffer.from(fb.img.data);writeFileSync(file,PNG.sync.write(png));}

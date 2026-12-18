@@ -2,8 +2,8 @@ import { FB, halve, mix, mul, rgb, type Spr } from '../core/fb';
 import { ScaledSurface } from '../core/draw-surface';
 import type { SpriteBank } from '../core/assets';
 import type { SprInst } from './track';
-import type { Verge, VineyardSection } from './vineyard';
-import { vineyardBuilding, type BuildingKind } from './vineyard-buildings';
+import { estateFront, millSite, vineyardView, type Verge, type VineyardSection } from './vineyard';
+import { vineyardBuilding } from './vineyard-buildings';
 import { harvestTractor, turningMill } from './vineyard-landmarks';
 import { cellRand } from './terrain';
 
@@ -158,20 +158,6 @@ function olive(src:Spr,variant:number):Spr {
   });
 }
 
-// Assign one use to each existing estate frontage. The road side and the
-// service yard have complementary silhouettes even around the last hairpin.
-function building(z:number,p:SprInst):BuildingKind {
-  if(!p.hit)return z<3300?'cellar':z<6000?'cottage':z<6250?'press':z<6500?'cellar':'chapel';
-  if(z>3300&&z<3340)return 'manor';
-  if(z>5700&&p.x<0) {
-    if(z<5820||z>=6690&&z<6705)return 'press';
-    if(z<5900||z>6760&&z<6780)return 'cottage';
-    if(z>5938&&z<5970||z>6705&&z<6730)return 'cellar';
-  }
-  if(Math.abs(z-2110)<6||Math.abs(z-3905)<6||Math.abs(z-5177)<6)return 'cellar';
-  return 'wall';
-}
-
 export function vineyardSprite(p:SprInst,v:VineyardSection,bank:SpriteBank,time:number,density:1|2):Spr|undefined {
   const z=v.z,right=p.x>0,x=Math.abs(p.x),name=p.name;
   const seed=right?2390:2385;
@@ -180,7 +166,7 @@ export function vineyardSprite(p:SprInst,v:VineyardSection,bank:SpriteBank,time:
   if(name==='vineyard_tractor')return harvestTractor(density);
   if(!base)return;
   if(name==='winery'){
-    const kind=building(z,p);
+    const kind=estateFront(z,p);
     // Keep a gate at the entrance to a holding. More frontages in the same
     // cluster are continuation walls, without a second pair of gateposts.
     if(kind==='wall'&&(right&&z>5600||choice<.69)) {
@@ -196,14 +182,14 @@ export function vineyardSprite(p:SprInst,v:VineyardSection,bank:SpriteBank,time:
     return border(base,kind,x<2.1?variant:(variant+1)%3);
   }
   // Low stonework and scrub clear the view to the mill, yard, and tractor.
-  const view=right&&(z>3050&&z<3132||z>4380&&z<=4472)||!right&&(z>3210&&z<3315||z>6550&&z<6635);
-  if(name==='windmill'&&right&&z>3110&&z<3150)return turningMill(base,time);
-  if(p.hit&&view&&['olive','cypress_tall','windmill','barrels','haybale'].includes(name))
-    return bank.get(choice<.5?'bush_f':'bush_c');
   if(name==='windmill'){
-    const tree=bank.get('olive');
-    return choice<.5&&tree?olive(tree,variant):bank.get('point_rock_c');
+    const site=millSite(z,right,!!p.hit);
+    if(site==='windmill')return turningMill(base,time);
+    const tree=bank.get(site);
+    return site==='olive'&&tree?olive(tree,variant):tree;
   }
+  if(p.hit&&vineyardView(z,right)&&['olive','cypress_tall','barrels','haybale'].includes(name))
+    return bank.get(choice<.5?'bush_f':'bush_c');
   if(name==='olive')return olive(base,variant);
   if(p.hit&&name==='cypress_tall'&&(z<1700&&choice<.74||z>6900||choice<.24))return bank.get('bush_e');
   if(p.hit&&(name==='barrels'||name==='haybale')) {

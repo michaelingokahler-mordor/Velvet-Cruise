@@ -3,7 +3,9 @@
 import { rgb, type Col } from '../core/fb';
 import { cellRand, vnoise } from './terrain';
 import type { LandSection } from './landscape';
-import type { Seg } from './track';
+import type { Seg, SprInst } from './track';
+import type { BuildingKind } from './vineyard-buildings';
+import { fitRoadsideBase } from './roadside-contact';
 
 type Add = (i:number, name:string, x:number, scale:number, right:boolean, flip?:boolean)=>void;
 type Plot = (target:number, names:string[], right:boolean, scale:number, band:number, street:boolean, footprint?:number)=>void;
@@ -54,6 +56,44 @@ function vergeAt(z:number,right:boolean,parcel?:Parcel):Verge {
     return d%115<87?'vine':'stone';
   }
   return vnoise(z/88,right?2251:2252)<.36?'stone':z<1820?'straw':'bank';
+}
+
+// Assign one use to each existing estate frontage. The road side and the
+// service yard have complementary silhouettes even around the last hairpin.
+export function estateFront(z:number,p:SprInst):BuildingKind {
+  if(!p.hit)return z<3300?'cellar':z<6000?'cottage':z<6250?'press':z<6500?'cellar':'chapel';
+  if(z>3300&&z<3340)return 'manor';
+  if(z>5700&&p.x<0) {
+    if(z<5820||z>=6690&&z<6705)return 'press';
+    if(z<5900||z>6760&&z<6780)return 'cottage';
+    if(z>5938&&z<5970||z>6705&&z<6730)return 'cellar';
+  }
+  if(Math.abs(z-2110)<6||Math.abs(z-3905)<6||Math.abs(z-5177)<6)return 'cellar';
+  return 'wall';
+}
+
+export function vineyardView(z:number,right:boolean):boolean {
+  return right ? z>3050&&z<3132||z>4380&&z<=4472 : z>3210&&z<3315||z>6550&&z<6635;
+}
+
+// Only the landmark is a mill. Other slots carry smaller roadside objects.
+export function millSite(z:number,right:boolean,solid:boolean) {
+  if(right&&z>3110&&z<3150)return 'windmill';
+  const tree=cellRand(z,right?2390:2385)<.5;
+  if(solid&&vineyardView(z,right))return tree?'bush_f':'bush_c';
+  return tree?'olive':'point_rock_c';
+}
+
+export function fitVineyardProps(s:Seg,z:number):void {
+  for(const p of s.sprites) {
+    if(!p.hit)continue;
+    if(p.name==='windmill'&&millSite(z,p.x>0,true)==='olive')fitRoadsideBase(p,'olive',66/72);
+    if(p.name==='winery') {
+      const kind=estateFront(z,p);
+      // Exclude the transparent ends of the 152 px press and cottage.
+      if(kind==='press'||kind==='cottage')p.hit*=138/152;
+    }
+  }
 }
 
 export function carveVineyard(g:LandSection,z:number,right:boolean):void {

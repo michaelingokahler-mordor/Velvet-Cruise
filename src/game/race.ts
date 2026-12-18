@@ -15,7 +15,7 @@ import { carLights } from "./lights";
 import { WeatherRoof } from "./roof";
 import { gradePhysics } from './grade';
 import { RADAR_TRIGGER, SPEED_LIMIT } from './thunder';
-import { neonContact as sweptContact } from './neon-contact';
+import { CAR_FRONT_SEGMENTS, sweptContact } from './roadside-contact';
 import { blendWeather, npcKeepRight, npcSpeedFactor, windBendFactor, windSpeedFactor, type RoadWeather, type WindVector } from './weather';
 
 export interface Car {
@@ -345,11 +345,11 @@ export class Race {
   }
 
   /** A roadside prop's x in the player's frame (road half-widths). */
-  propX(p: SprInst, s: Seg): number {
+  propX(p: SprInst, s: Seg, side = this.forkSide): number {
     if (s.fork < 0 || s.fork !== this.forkI) return p.x;
     const o = this.splitAt(s.i);
     const br = p.br ?? 0;
-    return p.x + br * o - this.forkSide * o;
+    return p.x + (br - side) * o;
   }
 
   /** A rival's x in the player's frame, or null when it drives on the other road of a fork. */
@@ -924,28 +924,24 @@ export class Race {
   private collide(dt: number, sp: number, previousX = this.playerX, previousZ = this.playerZ / SEG_LEN): void {
     if (this.crashT > 0) return;
     const pz = this.playerZ;
-    // roadside obstacles (and the sign on the nose of a split)
-    if (this.roadDist() > 1.08 || (this.fork && !this.forkSide && this.splitAt(pz / SEG_LEN) > 0.5)) {
-      const z = pz / SEG_LEN, si = Math.floor(z);
-      // Include roadside objects crossed during a slow frame. The sign
-      // at a fork nose still uses the original split decision window.
-      const theme = this.playerSeg.theme;
-      const first = theme === 10 || theme === 8 || theme === 13 ? Math.min(si, Math.ceil(previousZ)) : si;
-      for (let i = first; i < si + 6; i++) {
+    const z = pz / SEG_LEN;
+    // updateFork moves the car into branch coordinates at the nose. A long
+    // step can cross both the sign and the nose. Sweep that step in the
+    // original frame so the coordinate change never becomes steering.
+    const picked = this.forkSide && this.fork && previousZ < this.fork.nose;
+    const side = picked ? 0 : this.forkSide;
+    const endX = picked ? this.playerX + this.forkSide * this.splitAt(z) : this.playerX;
+    if (Math.abs(previousX) > 1.08 || this.roadDist() > 1.08 || (this.fork && !side && z >= this.fork.start)) {
+      for (let i = Math.ceil(previousZ); i <= z + CAR_FRONT_SEGMENTS; i++) {
         const s = this.track.segs[i];
         if (!s) break;
         for (const p of s.sprites) {
           if (p.hit <= 0 || p.y > 50) continue;
-          const sweep = s.theme === 10 || s.theme === 13 || (s.theme === 8 && p.name !== 'fork_sign');
-          if (i < si && !sweep) continue;
-          const px = this.propX(p, s);
+          const px = this.propX(p, s, side) + (p.hitOffset ?? 0);
           const radius = p.hit + PLAYER_HW * 0.8;
-          const hit = sweep
-            ? sweptContact(previousX, previousZ, this.playerX, z, px, i, radius)
-            : Math.abs(px - this.playerX) < radius;
-          if (hit) {
+          if (sweptContact(previousX, previousZ, endX, z, px, i, radius)) {
             if (sp > 0.18) this.crash(true);
-            else { this.speed = 0; this.playerX += this.playerX > px ? 0.05 : -0.05; }
+            else { this.speed = 0; this.playerX += endX > px ? 0.05 : -0.05; }
             return;
           }
         }

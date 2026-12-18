@@ -112,14 +112,15 @@ function contact(track,mode,side,target,start){
   assert.ok(vine);
   const ctx=game.createRenderContext(mode),render=new game.Renderer(ctx,banks[mode]);
   const {fb}=ctx,dt=1/60;
-  const run=()=>{
+  const run=(limit=60)=>{
     const r=new game.Race(track);
     r.warp(2,start);r.state='race';r.playerX=.75*side;r.speed=game.MAX_SPEED*.62;
     r.cars.length=0;r.carsBySeg.clear();
     const collide=r.collide.bind(r);
     let gap;
-    r.collide=(delta,speed)=>{
-      if(Math.abs(vine.x-r.playerX)<vine.hit+.145*.8&&s.i>=r.playerSeg.i&&s.i<=r.playerSeg.i+5&&s.sprites.includes(vine)){
+    r.collide=(...args)=>{
+      const ahead=s.i-r.playerZ/game.SEG_LEN;
+      if(Math.abs(vine.x-r.playerX)<vine.hit+.145*.8&&ahead>=0&&ahead<=2&&s.sprites.includes(vine)){
         const seed=r.seed;
         render.render(r);const full=fb.data.slice();
         s.sprites=sprites.filter(q=>q!==vine);r.seed=seed;render.render(r);s.sprites=sprites;
@@ -129,13 +130,17 @@ function contact(track,mode,side,target,start){
         for(let i=0;i<full.length;i++)if(full[i]!==fb.data[i])car=Math.max(car,side*(i%fb.w+.5-fb.w/2));
         gap=edge-car-1;
       }
-      collide(delta,speed);
+      collide(...args);
     };
-    for(let i=0;i<=26;i++)r.update(dt,{steer:side*.52,throttle:1,brake:0});
-    return {hit:r.crashT>0,gap,z:r.playerZ};
+    let steps=0;
+    while(steps<limit&&!r.crashT&&r.playerSeg.i<=s.i){
+      r.update(dt,{steer:side*.52,throttle:1,brake:0});
+      steps++;
+    }
+    return {hit:r.crashT>0,gap,z:r.playerZ,steps};
   };
   const full=run();s.sprites=sprites.filter(q=>q!==vine);
-  const control=run();s.sprites=sprites;
+  const control=run(full.steps);s.sprites=sprites;
   assert.ok(full.hit&&!control.hit&&Math.abs(full.z-control.z)<.01,'One isolated contact at '+target);
   assert.ok(Number.isFinite(full.gap)&&full.gap<=0,'Missing visual contact at '+target);
   contacts.push({via:track.path[1],mode,side,target,gap:full.gap});
