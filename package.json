@@ -16,6 +16,7 @@
     "qa:statistics": "node tools/qa/check-statistics.mjs && node tools/qa/check-statistics-lifecycle.mjs && node tools/qa/check-statistics-isolation.mjs && node tools/qa/check-statistics-concurrency.mjs",
     "qa:road-effects": "node tools/qa/check-road-effects-all.mjs",
     "qa:contacts": "node tools/qa/check-roadside-contacts.mjs",
+    "qa:signs": "node tools/qa/check-fork-signs.mjs && node tools/qa/check-snow-signs.mjs",
     "qa:local-services": "node tools/qa/check-local-services.mjs",
     "qa:elevation": "node tools/qa/check-elevation.mjs",
     "qa:course-map": "node tools/qa/check-course-map.mjs",

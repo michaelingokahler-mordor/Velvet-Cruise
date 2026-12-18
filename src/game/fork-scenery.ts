@@ -96,6 +96,53 @@ function plant(segs: Seg[], i: number, br: -1 | 1, inner: boolean, name: string,
   s.sprites = [...s.sprites, { name, x, y, br, hit: 0, scale: PROP_INFO[name].scale * size, flip }];
 }
 
+// First sharp bend of each destination whose warning reaches back into the
+// fork. Offsets from the gate are shared by both approaches to that stage.
+// Check these against the generated road in check-fork-signs.mjs.
+const firstBends: Partial<Record<number, [offset: number, sign: 'sign_left' | 'sign_right']>> = {
+  2: [288, 'sign_right'], 3: [312, 'sign_left'], 4: [313, 'sign_right'],
+  6: [317, 'sign_left'], 7: [307, 'sign_left'], 8: [303, 'sign_left'],
+  9: [288, 'sign_right'], 10: [313, 'sign_left'], 11: [288, 'sign_right'],
+};
+
+function forkWarnings(segs: Seg[], f: Fork, br: -1 | 1): void {
+  const dst = br < 0 ? f.left : f.right;
+  const bend = firstBends[dst];
+  if (!bend) return;
+  const [offset, sign] = bend;
+  const inner = (sign === 'sign_left') === (br < 0);
+  // On both vineyard exits the vine rows start just behind the shoulder.
+  // Stand in front of them rather than in the timber and snow banks.
+  const vineyard = segs[f.start].theme === 6;
+  const distance = vineyard ? 1.5 : inner && dst !== 10 ? 2.14 : 1.75;
+  for (const back of [100, 60, 20]) {
+    const i = f.gate + offset - back;
+    if (i < f.end) plant(segs, i, br, inner, sign, distance, vineyard ? 1.17 : 1);
+  }
+}
+
+// Gaps on the left verge before the route panel opens at start - 240.
+// The same position works from both lanes and all approaches to the fork.
+const advanceSites: Partial<Record<number, [lead: number, x: number, scale: number]>> = {
+  0: [275, 3.05, 4.4], 1: [418, 2.65, 4.8], 2: [246, 2.75, 4.4],
+  3: [594, 3.35, 5], 6: [490, 3.3, 4.6], 7: [285, 3.25, 4.4],
+  8: [285, 2.7, 4.4], 11: [285, 3.25, 4.4],
+};
+
+function advanceSign(segs: Seg[], f: Fork): void {
+  const site = advanceSites[segs[f.start].theme];
+  let i = f.start - (site?.[0] ?? 285);
+  while (i >= 0 && (segs[i].cove?.plot || segs[i].bluffs?.plot || segs[i].landscape?.left.plot ||
+    segs[i].gate || segs[i].tunnel)) i -= 12;
+  if (i < 0) return;
+  const s = segs[i], ground = s.cove ?? s.bluffs ?? s.landscape?.left;
+  // Thunder Highway and Death Valley use the actual barrier setback.
+  const x = site?.[1] ?? (s.highway ? s.wallOff + .82 : Math.max(3.2, s.wallOff + 1.2));
+  const y = ground ? coveHeight(ground, x * ROAD_W) : 0;
+  s.sprites = [...s.sprites, {name: 'fork_sign', x: -x, y, scale: site?.[2] ?? 3.2,
+    flip: false, hit: 0, destinations: [f.left, f.right]}];
+}
+
 // Compose each Redwood arm in its own coordinates. Offsets run from the
 // gate to the join, regardless of which road is currently being prepared.
 function redwoodGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
@@ -220,7 +267,6 @@ function desertGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
       put(78, 'rock_b', 3.05, .86);
       put(91, 'rock_a', 2.67, .62);
       put(129, 'desert_bush', 2.83, .8);
-      put(203, 'sign_left', 2.14);
     } else {
       put(35, 'bush_f', 3.05, .88);
       put(84, 'rock_b', 3.49, 1.1);
@@ -246,15 +292,11 @@ function desertGroves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
       put(74, 'red_rock', 3.24, 1.34);
       put(81, 'desert_bush', 2.86, .86);
       put(111, 'rock_dark', 3.31, 1.08);
-      put(188, 'sign_right', 1.75);
-      put(228, 'sign_right', 1.75);
     }
   } else if (inner) {
     put(34, 'desert_bush', 2.71, .73);
     put(62, 'rock_b', 3.11, .83);
     put(113, 'snow_rock', 2.85, .86);
-    put(188, 'sign_right', 2.14);
-    put(228, 'sign_right', 2.14);
   } else {
     put(-52, 'desert_bush', 2.81, .82);
     put(-18, 'red_rock', 3.24, .82);
@@ -298,7 +340,6 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
     const put=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,inner,name,x,scale);
     if(dst===10) {
       if(inner){
-        put(213,'sign_left',1.75,1);
         put(39,'desert_bush',2.64,.95);
         put(92,'rock_dark',2.94,.97);
         put(124,'city_lamp_lit',2.65,.85);
@@ -362,7 +403,7 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
     verge(29,'bush_f',2.93,1.1);
     verge(83,'bush_c',3.23,1.15);verge(113,'olive',3.51,.91);
     verge(151,'cypress_tall',3.62,.93);verge(160,'cypress_tall',3.13,.77);
-    verge(196,'olive',3.14,1.12);verge(217,'sign_left',1.75,1);
+    verge(196,'olive',3.14,1.12);
     return;
   }
   for (let k = 0; k < 6; k++) {
@@ -468,6 +509,13 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
       const s = segs[i];
       s.sprites = s.sprites.filter(p => p.x >= 0 || p.name.startsWith('sign_') ||
         p.name === 'fern' || p.name === 'snow_drift' || (p.name === 'snow_pole' && i < f.start - 378));
+      // When the cabin is cleared for the advance sign, do not draw an
+      // empty paved forecourt on the snow in front of it.
+      const verge = s.landscape?.left;
+      if (verge?.plot && verge.plot.houseSegment >= f.start - 425 && verge.plot.houseSegment < f.start - 268) {
+        verge.plot = undefined;
+        verge.plotBand = undefined;
+      }
       // The three chevrons opposite the board can otherwise have a trunk
       // or a snow marker directly in front of them on some approach routes.
       if (s.sprites.some(p => p.name === 'sign_left')) {
@@ -490,5 +538,7 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
     yield;
     groves(segs, f, br, true);
     groves(segs, f, br, false);
+    forkWarnings(segs, f, br);
   }
+  advanceSign(segs, f);
 }

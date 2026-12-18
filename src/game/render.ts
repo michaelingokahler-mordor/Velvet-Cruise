@@ -453,8 +453,9 @@ export class Renderer {
     }
     const dw = spr.w * scale;
     if (x + dw / 2 < 0 || x - dw / 2 > this.fb.w) return;
-    // props perched on cliffs turn into speckle noise when tiny
-    if (inst.y > 0 && dw < 5) return;
+    // Keep warnings on the raised median visible as far ahead as their
+    // counterparts on level ground. Cull only distant landscape details.
+    if (inst.y > 0 && dw < 5 && inst.name !== 'sign_left' && inst.name !== 'sign_right') return;
     if (dw < 10 && inst.name.startsWith("cove_tuft")) return;   // grass groups are details: they vanish before they turn into specks
     // a soft contact shadow ties vegetation, rocks and houses to the ground (the sun is ahead-right, so it falls left)
     if(s.theme===8&&dw>5&&/^(saguaro|cactus|red_rock|mesa_rock|desert_bush|tumbleweed)$/.test(art)) {

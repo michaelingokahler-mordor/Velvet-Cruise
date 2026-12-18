@@ -530,25 +530,6 @@ class Road {
       // Sample the destination shoreline without consulting the planned exit.
       const coast = THEMES[fork.left].side !== 'land' ? THEMES[fork.left] : THEMES[fork.right];
       yield* dressFork(segs, fork, beachWidth(coast, .5 + .5 * Math.sin(wallPhaseAt(fork.end)), waveAt(fork.end)));
-      // The advance sign belongs in a gap between the last tall trunks,
-      // clear of the vineyard rows and of the redwoods ahead of the split.
-      const vineyard = fork.right === 7, lake = fork.left === 13 || fork.right === 13;
-      // Thunder's low verge opens at the end of the bridge. Pass the sign
-      // before the choice panel opens 240 segments ahead of the split.
-      const early=segs[fork.start].highway || fork.left===9 || fork.left===10 || lake;
-      let i=fork.start-(early ? 285 : vineyard ? 105 : 125);
-      while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
-      if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
-      const s=segs[i],g=s.cove??s.bluffs??s.landscape?.left;
-      // Keep the highway board just behind its low barrier, within view
-      // of the far lane. The flat desert apron fits a wider board for dusty days.
-      const desert=s.theme===8;
-      const setback=s.highway ? s.wallOff+.82 : Math.max(3.2,s.wallOff+1.2);
-      const x=(desert ? 2.7 : lake ? 3.25 : vineyard ? 3.7 : setback)*ROAD_W;
-      let y=0;
-      if(g)for(let k=1;k<g.points.length;k++)if(x<=g.points[k].x){const a=g.points[k-1],b=g.points[k];y=a.h+(b.h-a.h)*(x-a.x)/(b.x-a.x);break;}
-      // Empty segments share EMPTY; never append cosmetic signs to that array.
-      s.sprites=[...s.sprites,{name:'fork_sign',x:-x/ROAD_W,y,scale:desert||lake ? 4.4 : 3.2,flip:false,hit:0,destinations:[fork.left,fork.right]}];
     }
   }
 
@@ -981,9 +962,9 @@ class Road {
         for (let k = 1; k <= 3; k++) {
           const s = segs[i - 40 * k + 20];
           if (!s || s.i < from || s.tunnel) continue;
-          // Highway, desert and valley exits have arm-specific warnings.
-          // They are placed in dressFork even when that arm is not preselected.
-          if (s.fork>=0 && (s.theme===5 || s.theme===8 || s.theme===9) && s.theme!==segs[i].theme) continue;
+          // A warning that falls on the split belongs to one of its two
+          // roads. dressFork builds both, including the unplanned exit.
+          if (s.fork >= 0 && s.theme !== segs[i].theme) continue;
           if (c < 0) this.prop(s, "sign_left", this.clearance("sign_left", roadEdge));
           else this.prop(s, "sign_right", -this.clearance("sign_right", roadEdge));
         }

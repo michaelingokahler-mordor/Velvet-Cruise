@@ -1,7 +1,7 @@
 // Cosmetic scenery, independent of road generation and its random stream.
 // Sections are closed volumes; all added objects follow the same ground mesh.
 import { rgb, type Col } from '../core/fb';
-import { carveSnow, type SnowSection } from './snowcap';
+import { carveSnow, spaceSnowSigns, type SnowSection } from './snowcap';
 import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
 import { carveVineyard, dressVineyard, fitVineyardProps, type VineyardSection } from './vineyard';
 import { dressHighway } from './thunder';
@@ -283,6 +283,7 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
       yield* redwoodGroves(segs,first,end,add);
     }
     if(node===11){
+      spaceSnowSigns(segs,first,end);
       // Small settlements in the open stretches between the three cuts.
       // Street plots can follow the grade of the ascent and descent.
       const stops=[480,695,835,2520,2650,2810,3120,5070,5220,5480,7050,7200];

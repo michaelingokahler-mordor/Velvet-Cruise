@@ -27,17 +27,12 @@ for(const path of routes){
     const fork=b.forks.find(f=>f.left===p.destinations[0]&&f.right===p.destinations[1]);
     assert.ok(fork);
     const distance=fork.start-s.i;
-    const clearance=(Math.abs(p.x)-s.wallOff)*2900-frames.fork_sign.w*p.scale*(1522/140)*.5;
-    // The two fixed viewpoints from the Redwood refresh use openings
-    // between trees. Retain the exact anchors and check the whole sign.
-    if(s.theme===6&&fork.right===7){
-      assert.equal(distance,105);assert.equal(p.x,-3.7);assert.equal(p.scale,3.2);
-      assert.ok(clearance>0);
-    }else{
-      if(s.theme===7){assert.equal(distance,109);assert.equal(p.x,-4);}
-      else assert.ok(distance>=125&&distance<=300);
-      assert.ok(clearance>=550);
-    }
+    // The advance board must be passed before the panel opens. On shaped
+    // ground wallOff describes a terrain contour, not a physical barrier.
+    const edge=-p.x-frames.fork_sign.w*p.scale*now.SPR_S/(2*now.ROAD_W);
+    assert.ok(distance>240&&distance<=600&&!s.tunnel&&!s.gate);
+    assert.ok(edge>(s.highway?s.wallOff:1.3),'full board clears the shoulder and highway barrier');
+    assert.ok(!s.cove?.plot&&!s.bluffs?.plot&&!s.landscape?.left.plot,'board occupies a free site');
   }
   for(const s of b.segs){
     if(!s.landscape)continue;

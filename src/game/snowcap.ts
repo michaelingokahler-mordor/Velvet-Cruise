@@ -9,6 +9,60 @@ export interface SnowSection {
   shelf:number; drift:number; shade:number; seam:number;
 }
 
+/** Keep the warnings in front of the tree and marker line. */
+export function spaceSnowSigns(segs:Seg[],first:number,end:number):void {
+  if(first+1350>=end)return;
+  const at=(z:number)=>segs[first+z].sprites;
+  const shift=(z:number,p:SprInst,to:number)=>{
+    at(z).splice(at(z).indexOf(p),1);
+    segs[first+to].sprites=[...at(to),p];
+  };
+  // Move the whole prop along the same verge. Use gaps between existing
+  // obstacles and keep at least five segments between snow markers.
+  const clear=(side:-1|1,from:number,to:number,start:number,stop:number)=>{
+    const step=start<stop?1:-1;
+    for(let i=from;i<=to;i++)for(const p of at(i).slice()){
+      if(p.x*side<=0||!p.hit)continue;
+      const pole=p.name==='snow_pole';
+      if(!pole&&p.name!=='snow_pine'&&p.name!=='snow_fir')continue;
+      for(let z=start;z!==stop;z+=step){
+        if(at(z).some(q=>q.x*side>0&&q.y===0))continue;
+        if([z-1,z+1].some(j=>at(j).some(q=>q.x*side>0&&q.hit)))continue;
+        if(pole&&segs.slice(first+z-4,first+z+5).some(s=>
+          s.sprites.some(q=>q.name==='snow_pole'&&q.x*side>0)))continue;
+        shift(i,p,z);
+        break;
+      }
+    }
+  };
+  if(at(38).some(p=>p.name==='sign_right'))clear(-1,17,38,43,77);
+
+  // The left ice warning now stands midway between the first two
+  // bend markers. The other two ice warnings keep their original lead.
+  const ice=at(1289).find(p=>p.name==='ice_sign'&&p.x<0);
+  if(ice&&at(1289).some(p=>p.name==='sign_right')){
+    shift(1289,ice,1269);
+    clear(-1,1225,1249,1218,1170);
+    clear(-1,1255,1289,1294,1321);
+    clear(1,1277,1289,1294,1320);
+  }
+
+  // Where a tree or a marker masks a warning, align the foot of the post
+  // with the normal verge clearance (1.18 + .22). Leave signs already on
+  // the road side of the snow poles and signs with open views in place.
+  for(let i=first;i<end;i++)for(const p of segs[i].sprites){
+    if((p.name!=='ice_sign'&&!p.name.startsWith('sign_'))||Math.abs(p.x)<=1.5)continue;
+    const side=Math.sign(p.x);
+    for(let j=i;j>=Math.max(first,i-16);j--){
+      if(segs[j].sprites.some(q=>q.hit&&q.x*side>0&&
+        (q.name==='snow_pole'||q.name==='snow_fir'||q.name==='snow_pine'||q.name==='snow_dead_tree'))){
+        p.x=side*(1.4+p.hit);
+        break;
+      }
+    }
+  }
+}
+
 // Straight facets between knots, combined with slower variations of the
 // mountainside. Both projected ends of each slice share these coordinates.
 export function carveSnow(section:LandSection, i:number, seed:number, fade:number):void {
