@@ -6,6 +6,7 @@ import { carveRedwood, redwoodGroves, type RedwoodSection } from './redwood';
 import { carveVineyard, dressVineyard, type VineyardSection } from './vineyard';
 import { dressHighway } from './thunder';
 import { carveValley, dressValley, type ValleySurface } from './valley';
+import { dressGold, type GoldSurface } from './gold-rush';
 import { carveSummit, seatSummitRocks, summitGroves, type SummitSection } from './summit';
 import { OBSERVATORY_WIDTH } from './observatory';
 import { dressVerge, type CoastVerge } from './coast-verge';
@@ -49,7 +50,7 @@ export const LANDSCAPES:Record<number,LandscapeStyle>={
   14:style('night',[0x242c45,0x303c59,0x3f4c6d,0x33415e,0x232e48,0x2c3651],[0x19243b,0x414f71,0x6b7d9c],480,8400,
     ['night_pine','night_pine_b','night_pine_c','night_pine_d'],['bush_f'],['summit_rock_a','summit_rock_c'],true),
 };
-export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; valley?:ValleySurface }
+export interface LandSection extends CoveSection { cutting:number; plotBand?:number; snow?:SnowSection; summit?:SummitSection; redwood?:RedwoodSection; vineyard?:VineyardSection; valley?:ValleySurface; gold?:GoldSurface }
 export interface Landscape { left:LandSection; right?:LandSection; verge?:CoastVerge }
 const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const windowAt=(p:number,a:number,b:number)=>smooth((p-a)/.035)*smooth((b-p)/.035);
@@ -144,6 +145,11 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
     yield;
     if(node===9) {
       yield* dressValley(segs,first,end);
+      first=end;
+      continue;
+    }
+    if(node===12) {
+      yield* dressGold(segs,first,end,goal);
       first=end;
       continue;
     }
@@ -269,19 +275,6 @@ export function* dressLandscape(segs:Seg[],from:number):Generator<void> {
         const right=segs[first+offset-35].curve<0;
         const home=k%3===0?'cabin_lodge_lit':k%3===1?'cabin_alpine_lit':'cabin_snow_lit';
         plot(first+offset,[home,'snow_fir',k%3===2?'snowman':'snow_woodpile'],right,3.6,1,true);
-      }
-    }
-    if(node===12)for(let k=0;k<5;k++) {
-      plot(first+400+k*1300,['saloon_lit','hitch_rail','wagon'],false,2.25);
-      plot(first+540+k*1300,['store_lit','barrels','water_tower'],true,2.1);
-    }
-    // The last approach becomes the town's main street, with alternating
-    // false fronts on both sides instead of a few isolated roadside houses.
-    if(node===12) {
-      const finish=segs.slice(first,end).find(s=>s.gate?.kind==='goal')?.i??end-1000;
-      for(let k=0;k<24;k++) {
-        if(k%2===0)yield;
-        for(const right of [false,true])plot(finish-2200+k*95+(right?30:0),[k%2===0?'saloon_lit':'store_lit',k%3===0?'water_tower':'hitch_rail','barrels'],right,3.2,1,true);
       }
     }
     if(node===13)for(let k=0;k<4;k++)plot(first+600+k*1700,['cabin_lit','birch','campfire_lit'],false,2.05);

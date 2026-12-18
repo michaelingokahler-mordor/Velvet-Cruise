@@ -82,6 +82,14 @@ export interface Theme {
 
 const c = rgb;
 
+// Keep the historical Gold Rush selection weights for the shared fork RNG.
+const goldRolls: Theme["landProps"] = [
+  ["saloon_lit", 1.3], ["store_lit", 1.2], ["water_tower", 0.6], ["wagon", 1],
+  ["mine_cart", 0.8], ["hitch_rail", 1.4], ["red_rock", 2], ["saguaro", 2.5],
+  ["cactus", 1.6], ["barrels", 1.2], ["haybale", 0.9], ["tumbleweed", 1.5],
+  ["wreck", 0.3], ["pump_windmill", 0.5],
+];
+
 export const THEMES: Theme[] = [
   {
     id: "palm-cove", nameKey: "stage.1", sky: "sky_s1", far: "far_s1",
@@ -392,11 +400,7 @@ export const THEMES: Theme[] = [
     wallTop: [c(0xa86a3a), c(0x9e6236)],
     railBeam: c(0xf0e0d0), railShade: c(0xb09080), railPost: c(0x8a7060),
     tint: [1.04, 0.86, 0.82],
-    landProps: [["saloon_lit", 1.3], ["store_lit", 1.2], ["water_tower", 0.6], ["wagon", 1], ["mine_cart", 0.8], ["hitch_rail", 1.4], ["red_rock", 2], ["saguaro", 2.5], ["cactus", 1.6], ["barrels", 1.2], ["haybale", 0.9], ["tumbleweed", 1.5], ["wreck", 0.3], ["pump_windmill", 0.5]],
-    topProps: [["red_rock", 1], ["saguaro", 2]],
-    seaProps: [],
-    rightProps: [["saloon_lit", 1.3], ["store_lit", 1.2], ["water_tower", 0.6], ["wagon", 1], ["mine_cart", 0.8], ["hitch_rail", 1.4], ["red_rock", 2], ["saguaro", 2.5], ["cactus", 1.6], ["barrels", 1.2], ["haybale", 0.9], ["tumbleweed", 1.5], ["wreck", 0.3], ["pump_windmill", 0.5]],
-    rhythm: [{ name: "gas_lamp_lit", every: 14, x: [-1.55, 1.55], flipRight: true }],
+    landProps: goldRolls, rightProps: goldRolls, topProps: [["red_rock", 1], ["saguaro", 2]], seaProps: [],
     side: "land", landH: c(0xc88a5a), landN: c(0xb87444), wallR: "none",
     weather: "heat", dark: 0.6, icon: "icon_western",
     shape: { twist: 1.2, hills: 1.2, straights: 0.35 },

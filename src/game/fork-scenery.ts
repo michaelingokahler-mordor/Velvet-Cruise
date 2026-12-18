@@ -165,6 +165,26 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
   if (!inner && br > 0 && THEMES[src].side !== 'land') return; // open beach
   const lakeSide = br === (inner ? -1 : 1) && THEMES[dst].noRail;
   const seed = 1401 + 17 * dst + (inner ? 0 : 7);
+  if(src===11&&dst===12){
+    // The timberline ends earlier on the dry side of the pass.
+    const put=(d:number,name:string,x:number,scale:number)=>plant(segs,f.gate+d,br,inner,name,x,scale);
+    if(inner){
+      put(47,'snow_rock',2.45,.95);
+      put(90,'snow_pine',2.84,.85);
+      put(130,'rock_b',2.72,.8);
+      put(172,'desert_bush',2.3,.86);
+      put(204,'red_rock',2.42,.97);
+    }else{
+      put(23,'snow_fir',3.3,1.05);
+      put(55,'snow_rock',3.05,.82);
+      put(91,'barrels',2.6,.98);
+      put(125,'dead_tree',3.22,.91);
+      put(164,'wagon',3.15,1.33);
+      put(185,'haybale',2.85,1.1);
+      put(217,'cactus',3.04,.95);
+    }
+    return;
+  }
   // Both roads from the desert start with a right bend. The chevrons
   // face the same direction but stand on the left verge of each arm.
   if(src===8&&dst===11&&inner){
@@ -204,14 +224,14 @@ function groves(segs: Seg[], f: Fork, br: -1 | 1, inner: boolean): void {
       put(30,'rock_dark',2.76,.85);
       put(96,'desert_bush',2.56,.86);
       put(142,'red_rock',2.82,.97);
-      put(182,'saguaro',2.75,.91);
-      put(213,'gas_lamp_lit',2.42,.87);
+      put(182,'desert_bush',2.75,.91);
+      put(206,'hitch_rail',2.42,.98);
     }else{
       put(29,'desert_bush',2.9,.9);
       put(48,'red_rock',3.29,.89);
-      put(178,'barrels',3.36,.91);
-      put(197,'saguaro',3.29,.89);
-      put(212,'gas_lamp_lit',2.61,.85);
+      put(165,'mine_cart',2.91,1.21);
+      put(180,'barrels',3.36,.91);
+      put(216,'saguaro',3.29,.89);
     }
     return;
   }
@@ -334,6 +354,20 @@ export function* dressFork(segs: Seg[], f: Fork, beach: number): Generator<void>
   if(f.left===9||f.left===10){
     yield;
     valleyFork(segs,f);
+  }
+  if(f.left===12){
+    // Reserve the near shoulder in front of the advance sign. Only the
+    // mountain side of the fork loses its snow markers before the join.
+    for(let i=f.start-425;i<f.start-268;i++){
+      const s=segs[i];
+      s.sprites=s.sprites.filter(p=>p.x>=0||p.name.startsWith('sign_')||
+        p.name==='snow_drift'||(p.name==='snow_pole'&&i<f.start-378));
+    }
+    for(let i=f.gate+12;i<f.end;i++){
+      const s=segs[i];
+      s.sprites=s.sprites.filter(p=>p.br!==-1||(p.name==='snow_pole'&&i<f.gate+103));
+    }
+    yield;
   }
   for (const br of [-1, 1] as const) {
     yield;

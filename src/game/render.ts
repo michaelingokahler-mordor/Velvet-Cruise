@@ -16,6 +16,10 @@ import { valleySite } from './valley-sites';
 import { valleySky, valleyHorizon } from './valley-horizon';
 import { towArt } from './valley-tow';
 import { outcropArt } from './valley-outcrops';
+import { goldArt, goldSky, goldHorizon, rangeArt, farTown } from './gold-scenery';
+import { goldFace, goldVerge, railEdges } from './gold-ground';
+import { drawTrain } from './gold-rail';
+import { goldWagon } from './gold-wagon';
 import { lowLamp } from './thunder';
 import { radarArt } from './thunder-radar-art';
 import { RadarPrint } from './thunder-photo';
@@ -124,7 +128,8 @@ export class Renderer {
   private background(fb: FB, th: Theme, skyOff: number, farOff: number, sunScreenX: number): void {
     const sky = this.bank.get(th.sky);
     if (sky) new ScaledSurface(fb, this.scale).layer(th.id==='vineyard-valley'?vineyardSky(sky)
-      : th.id==='death-valley'?valleySky(sky):sky, skyOff, 0, true);
+      : th.id==='death-valley'?valleySky(sky)
+      : th.id==='gold-rush-town'?goldSky(sky):sky, skyOff, 0, true);
     else {
       const g = th.skyGrad;
       for (let y = 0; y < this.horizon; y++) {
@@ -154,8 +159,13 @@ export class Renderer {
       if (far) {
         const panorama = th.id === 'redwood-pass' ? forestMist(far, bh)
           : th.id === 'death-valley' ? valleyHorizon(far)
+          : th.id === 'gold-rush-town' ? goldHorizon(far)
           : th.id === 'thunder-highway' ? harbourHorizon(far) : far;
         layer.layer(panorama,farOff,HORIZON-far.h/(far.density??1),false);
+      }
+      if (th.id==='gold-rush-town' && this.race) {
+        const town=this.race.track.stages[4];
+        if(town)farTown(layer,farOff,this.race.position/SEG_LEN-town.startSeg);
       }
       if (th.id==='twilight-bay' && this.race) {
         const stage=this.race.track.stages[4];
@@ -353,6 +363,9 @@ export class Renderer {
     else if (inst.name === "fork_sign" && s.fork >= 0 && this.race) {
       const f = this.race.track.forks[s.fork];
       spr = f ? this.forkSign(f.left, f.right) : this.bank.get(inst.name);
+    } else if(art==='wagon'&&s.landscape?.left.gold){
+      const z=s.landscape.left.gold.z;
+      spr=goldWagon((z>3550&&z<5500)||z%3===0,this.scale);
     } else spr = this.bank.get(art);
     const vineyard=s.theme===6?(inst.x>0?s.landscape?.right:s.landscape?.left):undefined;
     const field=vineyard?.vineyard;
@@ -664,9 +677,9 @@ export class Renderer {
     // After committing to a road, let the sky clear as bare rock appears.
     // Keep the new sky in place until the normal stage blend has caught up.
     const storm=to===5||from===5;
-    const lead = from===11 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : storm ? 212 : from===1&&to===6 ? 184 : 154;
+    const lead = from===11||to===12 ? 218 : to===11 ? 202 : to===7 ? 190 : from===7 ? 212 : storm ? 212 : from===1&&to===6 ? 184 : 154;
     if (offset < -lead || offset >= 230) return race.stageBlend;
-    const tail = from===11 ? 60 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : storm ? 188 : from===1&&to===6 ? 194 : 230;
+    const tail = from===11 ? 60 : to===12 ? 105 : to===11 ? 164 : to===7 ? 155 : from===7 ? 180 : storm ? 188 : from===1&&to===6 ? 194 : 230;
     return { from, to, t: smooth((offset+lead)/(lead+tail)) };
   }
 
@@ -912,12 +925,28 @@ export class Renderer {
   private segSprites(s: Seg, cars: Car[] | undefined, camX: number, camY: number, camZ: number, tint: number[], fogT: number, haze: Col, props = true): void {
     if (this.boatZ >= s.i * SEG_LEN && this.boatZ < (s.i + 1) * SEG_LEN && !s.tunnel) this.sailboat(s, camX, camY, camZ, fogT, haze);
     const sp = s.sprites;
-    if(props&&s.valleySite) {
-      const {kind,x,y,scale,br}=s.valleySite;
-      const center=this.fb.w/2+(s.cx1+this.off(s,br)+x*ROAD_W-camX)*s.S1;
+    if(props&&s.rangePlots)for(const plot of s.rangePlots){
+      const {x,y,scale}=plot;
+      const center=this.fb.w/2+(s.cx1+this.off(s,undefined)+x*ROAD_W-camX)*s.S1;
       const base=this.horizon+(camY-s.y1-y)*s.S1;
-      let art=kind==='tow'?towArt(this.scale,Math.floor(this.time*5)%2===0):
-        kind==='fin'||kind==='spire'||kind==='ledge'?outcropArt(kind,this.scale):valleySite(kind,this.scale);
+      let size=scale*SPR_S*s.S1/this.scale;
+      const radius=plot.width*s.S1/2;
+      if(center+radius<0||center-radius>=this.fb.w)continue;
+      let art=rangeArt(plot,this.scale);
+      while(art.mip&&size<.6){art=art.mip;size*=2;}
+      const air=Math.min(.22,Math.max(0,Math.abs(x)-5)*.043);
+      this.fb.blit(art,center,base,size,{tr:tint[0],tg:tint[1],tb:tint[2],fog:fogT+(1-fogT)*air,fogCol:haze});
+    }
+    const stop=s.valleySite??s.goldSite;
+    if(props&&s.landscape?.left.gold?.rail?.siding!==undefined)
+      drawTrain(this.fb,this.scale,this.race!.track.segs,s,this.time,tint,fogT,haze);
+    if(props&&stop&&s.goldSite?.kind!=='engine') {
+      const {x,y,scale}=stop,kind=s.valleySite?.kind;
+      const center=this.fb.w/2+(s.cx1+this.off(s,s.valleySite?.br)+x*ROAD_W-camX)*s.S1;
+      const base=this.horizon+(camY-s.y1-y)*s.S1;
+      let art=s.goldSite?goldArt(s.goldSite.kind,this.scale,(s.cz1-PLAYER_Z)/SEG_LEN):
+        kind==='tow'?towArt(this.scale,Math.floor(this.time*5)%2===0):
+        kind==='fin'||kind==='spire'||kind==='ledge'?outcropArt(kind,this.scale):valleySite(kind!,this.scale);
       let size=scale*SPR_S*s.S1/this.scale;
       while(art.mip&&size<.6){art=art.mip;size*=2;}
       this.fb.blit(art,center,base,size,{tr:tint[0],tg:tint[1],tb:tint[2],fog:fogT,fogCol:haze});
@@ -1376,6 +1405,12 @@ export class Renderer {
       q[0]=A[0];q[1]=A[1];q[2]=B[0]+(B[0]-A[0])*SEAM;q[3]=B[1]+(B[1]-A[1])*SEAM;
       q[4]=C[0]+(C[0]-D[0])*SEAM;q[5]=C[1]+(C[1]-D[1])*SEAM;q[6]=D[0];q[7]=D[1];fb.poly(q,f(c));
     };
+    if(a.gold&&b.gold){
+      for(let k=5;k>=0;k--)goldFace(a,b,k,(a.points[k+1].x-a.points[k].x)*s.S1,band);
+      if(a.gold.rail)railEdges(fb,a,b,point,f,s.S1,s.S2);
+      goldVerge(fb,a,b,point,f);
+      return;
+    }
     for(let k=5;k>=0;k--) {
       if(a.valley&&b.valley) {
         valleyFace(a,b,k,(a.points[k+1].x-a.points[k].x)*s.S1,band);

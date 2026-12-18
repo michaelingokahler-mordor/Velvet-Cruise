@@ -13,6 +13,8 @@ import { dressBluffs, type BluffSection } from "./bluffs";
 import { dressLandscape, type Landscape } from "./landscape";
 import type { HighwaySection } from "./thunder";
 import type { ValleyStop } from './valley';
+import type { GoldSite } from './gold-rush';
+import type { RangePlot } from './gold-country';
 import { dressFork, type ForkScenery } from './fork-scenery';
 import { STAGE_EXTENSIONS } from "./stage-extension";
 import { applyStageElevation, ELEVATION_PROFILES } from './elevation';
@@ -64,6 +66,8 @@ export interface Seg {
   landscape?: Landscape;
   highway?: HighwaySection;
   valleySite?: ValleyStop;
+  goldSite?: GoldSite;
+  rangePlots?: RangePlot[];
   forkLand?: ForkScenery;
   wallH: number;     // land-side (left) wall height at the near edge
   wallOff: number;   // land-side wall distance (road half-widths)
@@ -522,7 +526,7 @@ class Road {
       const vineyard = fork.right === 7, redwood = segs[fork.start].theme === 7;
       // Thunder's low verge opens at the end of the bridge. Pass the sign
       // before the choice panel opens 240 segments ahead of the split.
-      const early=segs[fork.start].highway || fork.left===9 || fork.left===10;
+      const early=segs[fork.start].highway || fork.left===9 || fork.left===10 || fork.left===12;
       let i=fork.start-(early ? 285 : redwood ? 109 : vineyard ? 105 : 125);
       while(i>=firstSeg&&(segs[i]?.cove?.plot||segs[i]?.bluffs?.plot||segs[i]?.landscape?.left.plot||segs[i]?.gate))i-=12;
       if(i<firstSeg||!segs[i]||segs[i].tunnel)continue;
@@ -845,6 +849,9 @@ class Road {
       if (s.tunnel) continue; // nothing but walls and lights in a tunnel
       // land side, between the road and the wall
       const look = !!th.terrain;
+      // Fork medians below use the RNG state left by the last stage. Roll the
+      // usual selections for Gold Rush, but let dressGold place its own props.
+      const scatter = s.theme !== 12;
       // stages with grouped scenery: buildings and palms gather in small clusters with free stretches between them
       const grp = th.groups ? vnoise(i / 26, s.theme + 60) : 1;
       if (!look && (i % 5 === 0 || (th.wall === "town" && i % 4 === 0))) {
@@ -852,8 +859,8 @@ class Road {
           const name = this.pick(th.landProps, r);
           const lo = this.clearance(name, roadEdge), hi = s.wallOff - 0.12;
           if (hi > lo) {
-            const x = -(lo + r() * (hi - lo));
-            this.prop(s, name, x, 0, r() < 0.3 && name.startsWith("palm"), this.side(s, x));
+            const x = -(lo + r() * (hi - lo)), flip = r() < 0.3 && name.startsWith("palm");
+            if (scatter) this.prop(s, name, x, 0, flip, this.side(s, x));
           }
         }
       }
@@ -871,8 +878,8 @@ class Road {
         const f = 0.35 + r() * 0.65;
         const name = this.pick(th.topProps, r);
         const slope = th.wall === "cliff" ? 0.12 : 0.5;
-        const x = -(s.wallOff + (slope * s.wallH * f) / ROAD_W);
-        this.put(s, { name, x, y: s.wallH * f, scale: PROP_INFO[name]?.scale ?? 2, flip: r() < 0.5, hit: 0, br: this.side(s, -1) });
+        const x = -(s.wallOff + (slope * s.wallH * f) / ROAD_W), flip = r() < 0.5;
+        if (scatter) this.put(s, { name, x, y: s.wallH * f, scale: PROP_INFO[name]?.scale ?? 2, flip, hit: 0, br: this.side(s, -1) });
       }
       if (th.side === "land") {
         // right-hand side of an inland road
@@ -882,8 +889,8 @@ class Road {
             const name = this.pick(th.rightProps, r);
             const lo = this.clearance(name, roadEdge), hi = lim - 0.12;
             if (hi > lo) {
-              const x = lo + r() * (hi - lo);
-              this.prop(s, name, x, 0, r() < 0.5, this.side(s, x));
+              const x = lo + r() * (hi - lo), flip = r() < 0.5;
+              if (scatter) this.prop(s, name, x, 0, flip, this.side(s, x));
             }
           }
         }
@@ -897,8 +904,8 @@ class Road {
           const f = 0.35 + r() * 0.65;
           const name = this.pick(th.topProps, r);
           const slope = (th.wallR ?? "none") === "cliff" ? 0.12 : 0.5;
-          const x = s.wallROff + (slope * s.wallRH * f) / ROAD_W;
-          this.put(s, { name, x, y: s.wallRH * f, scale: PROP_INFO[name]?.scale ?? 2, flip: r() < 0.5, hit: 0, br: this.side(s, 1) });
+          const x = s.wallROff + (slope * s.wallRH * f) / ROAD_W, flip = r() < 0.5;
+          if (scatter) this.put(s, { name, x, y: s.wallRH * f, scale: PROP_INFO[name]?.scale ?? 2, flip, hit: 0, br: this.side(s, 1) });
         }
       } else if (i % 6 === 3 && th.seaProps.length) {
         // sea side
