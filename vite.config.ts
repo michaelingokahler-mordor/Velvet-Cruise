@@ -1,3 +1,4 @@
+import { version } from "./package.json";
 import { defineConfig } from "vite";
 import { cpSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -51,7 +52,10 @@ export default defineConfig(({ mode, command }) => ({
   base: "./",
   plugins: [decoders(), gameAssets(), ...(["standalone", "demo"].includes(mode) ? [standalone(mode === "demo")] : []), {
     name: "velvet-edition",
-    transformIndexHtml: () => [{ tag: "meta", attrs: { name: "velvet-edition", content: (mode === "demo" || mode === "demo-desktop") ? "demo-e" : "full" }, injectTo: "head" as const }],
+    transformIndexHtml: () => [
+      { tag: "meta", attrs: { name: "velvet-version", content: version }, injectTo: "head" as const },
+      { tag: "meta", attrs: { name: "velvet-edition", content: (mode === "demo" || mode === "demo-desktop") ? "demo-e" : "full" }, injectTo: "head" as const },
+    ],
   }],
   define: {
     __DEMO__: JSON.stringify(mode === "demo" || mode === "demo-desktop"),
