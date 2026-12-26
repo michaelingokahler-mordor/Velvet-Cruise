@@ -572,7 +572,7 @@ class Road {
   /** Nearest |x| (road half-widths from the centre) a prop may stand at so its near side clears the edge strip. */
   private clearance(name: string, roadEdge: number): number {
     const info = PROP_INFO[name];
-    const half = info && info.solid ? info.hit : 0.3; // soft props (bushes, umbrellas) still have a body
+    const half = info && info.solid ? info.hit : 0.3; // allow room for the full silhouette before fitting the base
     return roadEdge + PROP_GAP + half;
   }
 

@@ -20,19 +20,19 @@ test('following NPCs never drive through a stopped or braking player, including 
 });
 test('faster-car side contact receives a collision response',()=>{
  const r=new m.Race(new m.Track());r.state='race';r.position=70*m.SEG_LEN;r.playerX=-.25;r.speed=m.MAX_SPEED*.2;r.cars=[];
- const z=r.playerZ+400,c={...r.makeCar(z),z,x:-.25,targetX:-.25,speed:m.MAX_SPEED*.7,base:m.MAX_SPEED*.7};r.cars=[c];let hits=0;r.events.bump=()=>hits++;r.events.crash=()=>hits++;r.collide();assert.equal(hits,1);
+ const z=r.playerZ+400,c={...r.makeCar(z),z,x:-.25,targetX:-.25,speed:m.MAX_SPEED*.7,base:m.MAX_SPEED*.7};r.cars=[c];let hits=0;r.events.bump=()=>hits++;r.events.crash=()=>hits++;r.collideTraffic();assert.equal(hits,1);
 });
 test('a forward bump separates the pair instead of leaving both vehicles in the collision window',()=>{
  const r=new m.Race(new m.Track());r.state='race';r.position=70*m.SEG_LEN;r.playerX=-.25;r.speed=m.MAX_SPEED*.8;r.cars=[];
  const z=r.playerZ+1000,c={...r.makeCar(z),z,x:-.25,targetX:-.25,speed:m.MAX_SPEED*.4,base:m.MAX_SPEED*.4};r.cars=[c];let hits=0;r.events.bump=()=>hits++;
- r.collide();assert.equal(hits,1);assert.ok(c.z-r.playerZ>1750,'the first bump must leave the forward collision interval');
+ r.collideTraffic();assert.equal(hits,1);assert.ok(c.z-r.playerZ>1750,'the first bump must leave the forward collision interval');
  for(let i=0;i<12;i++)r.update(1/60,{steer:0,throttle:0,brake:0});assert.equal(hits,1,'one contact must not become a frame-by-frame collision loop');
 });
 test('faster side contact separates once without a reverse collision on the next frame',()=>{
  for(const offset of [0,400]){
   const r=new m.Race(new m.Track());r.state='race';r.timer=9999;r.position=70*m.SEG_LEN;r.playerX=-.25;r.speed=m.MAX_SPEED*.6;r.density=()=>0;r.rand=()=>.999;r.cars=[];
   const z=r.playerZ+offset,c={...r.makeCar(z),z,x:-.25,targetX:-.25,laneX:-.25,speed:m.MAX_SPEED*.7,base:m.MAX_SPEED*.7};r.cars=[c];let hits=0;r.events.bump=()=>hits++;r.events.crash=()=>hits++;
-  r.collide();for(let i=0;i<12;i++)r.update(1/60,{steer:0,throttle:1,brake:0});assert.equal(hits,1,`offset ${offset}`);
+  r.collideTraffic();for(let i=0;i<12;i++)r.update(1/60,{steer:0,throttle:1,brake:0});assert.equal(hits,1,`offset ${offset}`);
  }
 });
 test('a faster front car is not mistaken for rear traffic between sequential simulation updates',()=>{

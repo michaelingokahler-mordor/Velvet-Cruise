@@ -14,6 +14,7 @@ const bases: Record<string, [width: number, centre?: number]> = {
   shack_lagoon: [100], shack_veranda: [100],
   billboard_a: [60], billboard_b: [60], crowd: [60],
   sign_left: [6], sign_right: [6], ice_sign: [7, -.5],
+  beach_rail: [51, -.5], umbrella_a: [2], umbrella_b: [2],
   lamp_lit: [8], hwy_lamp_lit: [10],
   cypress: [15, .5], cyp_c: [43], cyp_d: [15, 4.5], cyp_e: [11, 5.5],
   stone_pine: [8, -3.5], cypress_tall: [5], olive: [16],

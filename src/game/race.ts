@@ -16,6 +16,8 @@ import { WeatherRoof } from "./roof";
 import { gradePhysics } from './grade';
 import { RADAR_TRIGGER, SPEED_LIMIT } from './thunder';
 import { CAR_FRONT_SEGMENTS, sweptContact } from './roadside-contact';
+import { Breakables, breakable, brushWidth, losses, type Strike, type Release } from './breakables';
+import { drawDebris, drawReproach, passengerPose } from './breakable-art';
 import { blendWeather, npcKeepRight, npcSpeedFactor, windBendFactor, windSpeedFactor, type RoadWeather, type WindVector } from './weather';
 
 export interface Car {
@@ -36,6 +38,8 @@ export interface Car {
 export interface Controls { steer: number; throttle: number; brake: number }
 
 export interface RaceEvents {
+  breakaway?(hit: Strike): void;
+  release?(why: Release): void;
   surface?(kind: 'strip' | 'sand', speedPct: number): void;
   gate?(g: Gate, race: Race): void;
   /** `tumble` = a big roadside crash that flips the car and throws the couple onto the sand. */
@@ -68,6 +72,10 @@ const CAR_WEIGHTS = [3, 3, 2, 2, 2, 2, 2, 2, 2, 1.5, 1.5, 1.5, 1.2];
 const LANE_X = [-0.75, -0.25, 0.25, 0.75];
 const PLAYER_HW = 0.145;
 const CAR_LEN = 1750;
+const ROADSIDE_CRASH_SPEED = 0.18;
+// October's contact check included the next five segments. Use that distance
+// for approach speed only. The visible base must still touch the car.
+const APPROACH_SEGMENTS = 5;
 // tumble crashes: hitting something at the roadside faster than this share of top speed flips the car
 const TUMBLE_SPEED = 0.42;
 /** Through a split the view turns to look down the road the car is on: how far off the
@@ -130,6 +138,9 @@ export class Race {
   scraping = 0;
   crashT = 0;        // >0 while spinning out after a crash
   crashHard = false;
+  private blocked = false;
+  private approach?: { prop: SprInst; speed: number };
+  breakables = new Breakables();
   /** Seconds into a tumble crash, or -1. */
   tumbleT = -1;
   private tumbleSide = 1;
@@ -409,6 +420,9 @@ export class Race {
   /** Test hook: jump to the start of a stage. */
   warp(stage: number, extraSegs = 60): void {
     this.radarPhoto = undefined;
+    this.breakables = new Breakables();
+    this.blocked = false;
+    this.approach = undefined;
     const target = Math.max(0, Math.min(STAGE_COUNT - 1, stage));
     // A test jump can skip the driving updates that would prepare this stage.
     while (this.track.stages.length <= target) this.track.step();
@@ -726,16 +740,19 @@ export class Race {
     const previousX = this.playerX;
     const seg = this.playerSeg;
     const sp = this.speed / MAX_SPEED;
+    const release = this.breakables.update(dt, seg.curve, sp, ctl.brake, this.roof.position > 0);
+    if (release) this.events.release?.(release);
 
-    // steering (needs some speed) and the curve pulling the car outward
-    const steerPow = STEER * Math.min(1, sp * 2.2);
+    // At a solid stop, allow the driver to steer clear before accelerating.
+    const steerPow = STEER * Math.min(1, (this.blocked ? ROADSIDE_CRASH_SPEED : sp) * 2.2);
     // ice: only the part of the road that is glazed counts, and the tyres take a moment to bite again
     const iceHere = this.crashT <= 0 && seg.ice > 0 && this.playerX > seg.iceL - 0.08 && this.playerX < seg.iceR + 0.08 ? seg.ice : 0;
     this.iceAmt += (iceHere - this.iceAmt) * Math.min(1, dt * (iceHere > this.iceAmt ? 9 : 5));
     const iceScale = 1 + (this.diff.weather - 1) * 0.5;
     const wetBend = weatherBend(this.diff, this.weatherAmt("rain"), this.weatherAmt("snow"), this.iceAmt) * windBendFactor(this.windForward);
     // a wet road lets the car slide out a little more in bends
-    const push = ctl.steer * steerPow - sp * sp * seg.curve * CENTRIFUGAL * this.diff.cornering * wetBend;
+    const sway = this.crashT <= 0 ? this.breakables.sway * Math.min(1, sp * 6) : 0;
+    const push = ctl.steer * steerPow + sway - sp * sp * seg.curve * CENTRIFUGAL * this.diff.cornering * wetBend;
     this.iceV += (push - this.iceV) * Math.min(1, dt * (16 * (1 - this.iceAmt) + 1.4 * this.iceAmt / iceScale));
     this.playerX += (this.iceAmt > 0.02 ? push * (1 - this.iceAmt) + this.iceV * this.iceAmt : push) * dt;
     if ((this.iceAmt > 0.3) !== this.onIce && this.state !== "demo") { this.onIce = this.iceAmt > 0.3; this.events.ice?.(this.onIce); }
@@ -808,9 +825,21 @@ export class Race {
     }
     if (this.fadeT > 0) this.fadeT = Math.max(0, this.fadeT - dt);
 
-    const dz = this.speed * dt;
+    const previousPosition = this.position;
     const pz0 = this.playerZ / SEG_LEN;
-    this.position += dz;
+    this.position += this.speed * dt;
+    this.updateView(dt);
+    // Sweep in the current road's frame, before choosing a fork or triggering
+    // anything along the tentative move. A slow contact can shorten the step.
+    const splitFactor = (this.lockK * this.viewSide - this.forkSide) / ROAD_W;
+    const beforeSplitX = this.playerX;
+    if (this.fork) this.playerX += splitFactor * (this.rawSplit(this.playerZ / SEG_LEN) - this.rawSplit(pz0));
+    this.blocked = false;
+    if (this.state !== "demo") this.collide(dt, sp, previousX, pz0);
+    if (this.blocked && this.fork) {
+      this.playerX = beforeSplitX + splitFactor * (this.rawSplit(this.playerZ / SEG_LEN) - this.rawSplit(pz0));
+    }
+    const dz = this.position - previousPosition;
     // Test the swept distance, not just the current segment. A single slow
     // frame at race speed can skip several segments at the detector.
     if (seg.highway && this.state === 'race' && !this.radarPhoto && this.crashT <= 0) {
@@ -819,13 +848,6 @@ export class Race {
         this.radarPhoto = { time:this.runTime + dt, kmh:this.kmh };
     }
     this.bgHeading += seg.curve * (dz / SEG_LEN) * 0.1;
-    // through a split the car keeps to the heading the view looks down (on the road it is on, that
-    // is the road itself), so the road ahead on screen is the road the car follows
-    this.updateView(dt);
-    if (this.fork) {
-      const dSplit = this.rawSplit(this.playerZ / SEG_LEN) - this.rawSplit(pz0);
-      if (dSplit) this.playerX += ((this.lockK * this.viewSide - this.forkSide) * dSplit) / ROAD_W;
-    }
     this.playerY = this.roadY(this.playerZ);
 
     // tyres: squeal when cornering hard at speed
@@ -878,7 +900,7 @@ export class Race {
     this.updateFork();
     this.updateWeather(dt);
     this.updateTraffic(dt);
-    if (this.state !== "demo") this.collide(dt, sp, previousX, pz0);
+    if (this.state !== "demo" && !this.blocked && this.crashT <= 0) this.collideTraffic();
     this.effects(dt, sp);
 
     // gates
@@ -921,33 +943,59 @@ export class Race {
     }
   }
 
-  private collide(dt: number, sp: number, previousX = this.playerX, previousZ = this.playerZ / SEG_LEN): void {
+  private collide(_dt: number, sp: number, previousX = this.playerX, previousZ = this.playerZ / SEG_LEN): void {
+    const approach = this.braking ? undefined : this.approach;
+    this.approach = undefined;
     if (this.crashT > 0) return;
-    const pz = this.playerZ;
-    const z = pz / SEG_LEN;
-    // updateFork moves the car into branch coordinates at the nose. A long
-    // step can cross both the sign and the nose. Sweep that step in the
-    // original frame so the coordinate change never becomes steering.
-    const picked = this.forkSide && this.fork && previousZ < this.fork.nose;
-    const side = picked ? 0 : this.forkSide;
-    const endX = picked ? this.playerX + this.forkSide * this.splitAt(z) : this.playerX;
-    if (Math.abs(previousX) > 1.08 || this.roadDist() > 1.08 || (this.fork && !side && z >= this.fork.start)) {
-      for (let i = Math.ceil(previousZ); i <= z + CAR_FRONT_SEGMENTS; i++) {
-        const s = this.track.segs[i];
-        if (!s) break;
-        for (const p of s.sprites) {
-          if (p.hit <= 0 || p.y > 50) continue;
-          const px = this.propX(p, s, side) + (p.hitOffset ?? 0);
-          const radius = p.hit + PLAYER_HW * 0.8;
-          if (sweptContact(previousX, previousZ, endX, z, px, i, radius)) {
-            if (sp > 0.18) this.crash(true);
-            else { this.speed = 0; this.playerX += endX > px ? 0.05 : -0.05; }
+    const z = this.playerZ / SEG_LEN;
+    if (Math.abs(previousX) <= 1.08 && this.roadDist() <= 1.08 &&
+        !(this.fork && !this.forkSide && z >= this.fork.start)) return;
+    for (let i = Math.ceil(previousZ); i <= z + APPROACH_SEGMENTS; i++) {
+      const s = this.track.segs[i];
+      if (!s) break;
+      for (const p of s.sprites) {
+        if (p.y > 50 || this.breakables.has(p)) continue;
+        const width = p.hit || brushWidth(p);
+        if (width <= 0) continue;
+        const px = this.propX(p, s) + (p.hitOffset ?? 0);
+        const radius = width + PLAYER_HW * 0.8;
+        const entry = approach?.prop === p ? approach : undefined;
+        if (i > z + CAR_FRONT_SEGMENTS) {
+          // Remember when October's check would have triggered a crash.
+          // Sand can slow the car considerably before the actual contact.
+          if (!this.braking && (entry || sp > ROADSIDE_CRASH_SPEED) && Math.abs(this.playerX - px) < radius &&
+              p.hit && !breakable(p, s)) {
+            this.approach = entry ?? { prop: p, speed: this.speed / MAX_SPEED };
             return;
           }
+          continue;
         }
+        if (!sweptContact(previousX, previousZ, this.playerX, z, px, i, radius)) continue;
+        const kind = breakable(p, s);
+        if (kind) {
+          const hit = this.breakables.hit(p, kind, px - this.playerX, this.speed / MAX_SPEED, this.roof.position > 0);
+          this.speed *= 1 - losses[kind];
+          this.shake = Math.max(this.shake, Math.min(.65, losses[kind] * 2.6));
+          this.events.breakaway?.(hit);
+          // A light obstacle cannot shield a wall or a tree in the same step.
+          continue;
+        }
+        if (!p.hit) continue;
+        if (entry || sp > ROADSIDE_CRASH_SPEED) {
+          this.crash(true, undefined, Math.max(this.speed / MAX_SPEED, entry?.speed ?? 0));
+        } else {
+          this.speed = 0;
+          this.blocked = true;
+          // Repeated throttle must never advance through the obstacle.
+          this.position = (Math.max(previousZ, i - CAR_FRONT_SEGMENTS) * SEG_LEN) - PLAYER_Z;
+        }
+        return;
       }
     }
-    // traffic
+  }
+
+  private collideTraffic(): void {
+    const pz = this.playerZ;
     for (const c of this.cars) {
       const dz = c.z - pz;
       const cx = this.carX(c);
@@ -999,8 +1047,9 @@ export class Race {
     }
   }
 
-  private crash(hard: boolean, car?: Car): void {
-    const sp = this.speed / MAX_SPEED;
+  private crash(hard: boolean, car?: Car, sp = this.speed / MAX_SPEED): void {
+    this.approach = undefined;
+    this.breakables.eject('crash', this.playerX < 0 ? -1 : 1);
     const tumble = hard && !car && sp >= TUMBLE_SPEED && this.state !== "demo";
     this.crashT = tumble ? TUMBLE_DUR : hard ? 2.1 : 1.1;
     this.crashHard = hard;
@@ -1356,7 +1405,12 @@ export class Race {
 
   // ----------------------------------------------------------- the hero car
   drawPlayer(fb: DrawSurface, bank: SpriteBank, tint: number[]): void {
-    if (this.tumbleT >= 0) { this.drawTumble(fb, bank, tint); this.drawParts(fb); return; }
+    if (this.tumbleT >= 0) {
+      this.drawTumble(fb, bank, tint);
+      this.drawParts(fb);
+      drawDebris(fb, bank, this.breakables, this.carScreenX(), this.carScreenY(), tint);
+      return;
+    }
     const sp = this.speed / MAX_SPEED;
     let x = this.carScreenX();
     let y = this.carScreenY();
@@ -1379,7 +1433,10 @@ export class Race {
     fb.rectA(x - 41, this.carScreenY() - 4, 82, 5, rgb(0x120a1c), 0.45);
     fb.rectA(x - 37, this.carScreenY() - 2, 74, 3, rgb(0x120a1c), 0.35);
     if (spr) {
-      fb.blit(spr, x, y, 1, { tr: tint[0], tg: tint[1], tb: tint[2], flip });
+      const pose = this.roof.position === 0 && !flip && this.crashT <= 0 ? this.breakables.last : undefined;
+      const body = pose ? passengerPose(spr, dir, pose) : spr;
+      fb.blit(body, x, y, 1, { tr: tint[0], tg: tint[1], tb: tint[2], flip });
+      if (pose) drawReproach(fb, x, y, dir, pose);
       const braking = this.braking && this.crashT <= 0;
       // after dark the taillights glow, and the brake lights glow brighter still
       const lights = this.lightsOn ? carLights(bank, bank.has(name) ? name : `${sk}_straight_0`) : null;
@@ -1394,5 +1451,6 @@ export class Race {
       fb.rect(x - 30, y - 30, 60, 6, rgb(0x301010));
     }
     this.drawParts(fb);
+    drawDebris(fb, bank, this.breakables, x, y, tint);
   }
 }

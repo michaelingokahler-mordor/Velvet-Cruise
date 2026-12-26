@@ -492,7 +492,7 @@ export const PROP_INFO: Record<string, { scale: number; solid: boolean; hit: num
   bush_a: { scale: 1.6, solid: false, hit: 0 }, bush_b: { scale: 1.6, solid: false, hit: 0 }, grass_a: { scale: 1.6, solid: false, hit: 0 },
   rock_a: { scale: 1.8, solid: true, hit: 0.7 }, rock_b: { scale: 1.6, solid: true, hit: 0.6 },
   sea_stack: { scale: 4.5, solid: false, hit: 0 }, cypress: { scale: 2.6, solid: true, hit: 0.25 },
-  umbrella_a: { scale: 1.6, solid: false, hit: 0 }, umbrella_b: { scale: 1.6, solid: false, hit: 0 }, surfboards: { scale: 1.6, solid: true, hit: 0.6 },
+  umbrella_a: { scale: 1.6, solid: true, hit: 0.3 }, umbrella_b: { scale: 1.6, solid: true, hit: 0.3 }, surfboards: { scale: 1.6, solid: true, hit: 0.6 },
   lifeguard: { scale: 2.2, solid: true, hit: 0.7 }, shack: { scale: 2.8, solid: true, hit: 0.85 }, house: { scale: 3.0, solid: true, hit: 0.85 },
   house_lit: { scale: 3.0, solid: true, hit: 0.85 }, lamp: { scale: 2.2, solid: true, hit: 0.25 }, lamp_lit: { scale: 2.2, solid: true, hit: 0.25 },
   lighthouse: { scale: 3.2, solid: true, hit: 0.6 }, billboard_a: { scale: 2.5, solid: true, hit: 0.85 }, billboard_b: { scale: 2.5, solid: true, hit: 0.85 },

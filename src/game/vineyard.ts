@@ -84,6 +84,23 @@ export function millSite(z:number,right:boolean,solid:boolean) {
   return tree?'olive':'point_rock_c';
 }
 
+// Shared by the painter and impacts. A barrel slot can contain rock or scrub.
+export function vineyardObject(p:SprInst,z:number):string {
+  const name=p.name, right=p.x>0;
+  if(name==='windmill')return millSite(z,right,!!p.hit);
+  if(!p.hit)return name;
+  const choice=cellRand(z,right?2390:2385);
+  if(vineyardView(z,right)&&['olive','cypress_tall','barrels','haybale'].includes(name))
+    return choice<.5?'bush_f':'bush_c';
+  if(name==='cypress_tall'&&(z<1700&&choice<.74||z>6900||choice<.24))return 'bush_e';
+  if(name==='barrels'||name==='haybale') {
+    if(name==='barrels'&&!right&&(z>3315&&z<3345||z>5700&&z<6065||z>6660&&z<6810))return name;
+    if(name==='haybale'&&z<1550&&choice<.4)return name;
+    return choice<.28?'rock_b':choice<.7?'bush_c':'bush_f';
+  }
+  return name;
+}
+
 export function fitVineyardProps(s:Seg,z:number):void {
   for(const p of s.sprites) {
     if(!p.hit)continue;

@@ -2,7 +2,7 @@ import { FB, halve, mix, mul, rgb, type Spr } from '../core/fb';
 import { ScaledSurface } from '../core/draw-surface';
 import type { SpriteBank } from '../core/assets';
 import type { SprInst } from './track';
-import { estateFront, millSite, vineyardView, type Verge, type VineyardSection } from './vineyard';
+import { estateFront, vineyardObject, type Verge, type VineyardSection } from './vineyard';
 import { vineyardBuilding } from './vineyard-buildings';
 import { harvestTractor, turningMill } from './vineyard-landmarks';
 import { cellRand } from './terrain';
@@ -182,22 +182,10 @@ export function vineyardSprite(p:SprInst,v:VineyardSection,bank:SpriteBank,time:
     return border(base,kind,x<2.1?variant:(variant+1)%3);
   }
   // Low stonework and scrub clear the view to the mill, yard, and tractor.
-  if(name==='windmill'){
-    const site=millSite(z,right,!!p.hit);
-    if(site==='windmill')return turningMill(base,time);
-    const tree=bank.get(site);
-    return site==='olive'&&tree?olive(tree,variant):tree;
-  }
-  if(p.hit&&vineyardView(z,right)&&['olive','cypress_tall','barrels','haybale'].includes(name))
-    return bank.get(choice<.5?'bush_f':'bush_c');
-  if(name==='olive')return olive(base,variant);
-  if(p.hit&&name==='cypress_tall'&&(z<1700&&choice<.74||z>6900||choice<.24))return bank.get('bush_e');
-  if(p.hit&&(name==='barrels'||name==='haybale')) {
-    if(name==='barrels'&&!right&&(z>3315&&z<3345||z>5700&&z<6065||z>6660&&z<6810))return base;
-    if(name==='haybale'&&z<1550&&choice<.4)return base;
-    return bank.get(choice<.28?'rock_b':choice<.7?'bush_c':'bush_f');
-  }
-  return base;
+  const site=vineyardObject(p,z);
+  if(site==='windmill')return turningMill(base,time);
+  const spr=site===name?base:bank.get(site);
+  return site==='olive'&&spr?olive(spr,variant):spr;
 }
 
 // The old vine slots are much wider than an individual boulder. Fit the

@@ -5,14 +5,22 @@ import type { DrawSurface } from "../core/draw-surface";
 import { W, Col, rgb } from "../core/fb";
 import { drawText, textWidth } from "../core/font";
 import { t } from "../platform/services";
+import type { Breakable } from "./breakables";
 
-export type Mood = "love" | "scared" | "hurry" | "sad";
+export type Mood = "love" | "scared" | "hurry" | "sad" | "angry";
 
+const COMPLAINTS: Record<Breakable, string> = {
+  umbrella_a:'shade', umbrella_b:'shade', surfboards:'surf', cactus:'ouch', saguaro:'ouch',
+  sign_left:'left', sign_right:'right', ice_sign:'iceSign', snow_marker:'slalom', snowman:'melt',
+  skull_post:'skull', beach_rail:'fence', hitch_rail:'fence', barrels:'barrel', haybale:'hay',
+  bush:'leaves', tumbleweed:'weed',
+};
 const LINES: Record<Mood, string[]> = {
   love: ["pass.love1", "pass.love2", "pass.love3", "pass.love4", "pass.love5", "pass.love6"],
   scared: ["pass.scared1", "pass.scared2", "pass.scared3", "pass.scared4", "pass.scared5"],
   hurry: ["pass.hurry"],
   sad: ["pass.sad"],
+  angry: ["pass.repeat"],
 };
 
 const HEART = [".#.#.", "#####", "#####", ".###.", "..#.."];
@@ -36,11 +44,31 @@ export class Passenger {
   private cool = 0;
   private hearts: Heart[] = [];
   private last: Record<string, string> = {};
+  private complaintWait = 0;
+  private pending?: { line: string; delay: number };
+  private streak = 0;
+  get line(): string { return this.speaking ? this.id : ''; }
+
+  complain(kind: Breakable): void {
+    this.streak = this.complaintWait > 0 ? this.streak + 1 : 1;
+    if (this.complaintWait > 1.6) return;
+    this.pending = {line: 'pass.' + (this.streak > 1 ? 'repeat' : COMPLAINTS[kind]), delay: .23};
+    this.complaintWait = 4;
+  }
+
+  relieved(): void {
+    if (!this.pending && this.complaintWait < 3)
+      this.pending = {line: 'pass.gone', delay: Math.max(.18, this.dur - this.t + .35)};
+  }
+
+  interrupt(): void { this.pending = undefined; this.complaintWait = 0; }
   /** Called with the mood whenever she starts a new line (for her voice blip). */
   onSpeak: ((m: Mood) => void) | null = null;
 
   /** Say something. `force` interrupts whatever she is saying. */
   say(mood: Mood, force = false, lineId?: string): void {
+    if (force) this.pending = undefined;
+    if (mood === 'angry') this.hearts.length = 0;
     if (!force && (this.cool > 0 || this.t < this.dur)) return;
     const pool = LINES[mood];
     let id = lineId ?? pool[Math.floor(Math.random() * pool.length)];
@@ -61,6 +89,11 @@ export class Passenger {
 
   update(dt: number): void {
     this.t += dt;
+    this.complaintWait = Math.max(0, this.complaintWait - dt);
+    if (this.pending && (this.pending.delay -= dt) <= 0) {
+      const line = this.pending.line;
+      this.say(line === 'pass.gone' ? 'hurry' : 'angry', true, line);
+    }
     if (this.t >= this.dur) this.cool = Math.max(0, this.cool - dt);
     for (const h of this.hearts) { h.life -= dt; h.y -= 18 * dt; h.x += h.vx * dt; }
     this.hearts = this.hearts.filter((h) => h.life > 0);
@@ -135,9 +168,9 @@ export class Passenger {
     if (bx + bw > W - 3) bx = W - 3 - bw;
     if (bx < 3) bx = 3;
     const by = Math.round(headY - 30 + pop);
-    const edge: Col = this.talk === "love" ? PINK : this.talk === "scared" ? BLUE : this.talk === "hurry" ? RED : rgb(0x8a7aa8);
+    const edge: Col = this.talk === "love" ? PINK : this.talk === "scared" ? BLUE : this.talk === "hurry" || this.talk === "angry" ? RED : rgb(0x8a7aa8);
     // shake when frightened
-    const sx = this.talk === "scared" && this.t < 0.5 ? (Math.floor(this.t * 40) % 2 ? 1 : -1) : 0;
+    const sx = (this.talk === "scared" || this.talk === "angry") && this.t < 0.5 ? (Math.floor(this.t * 40) % 2 ? 1 : -1) : 0;
     const x0 = bx + sx;
     this.box = { x: x0, y: by, w: bw, h: bh + 4 };
     fb.rect(x0 + 1, by - 1, bw - 2, bh + 2, INK);
@@ -154,7 +187,7 @@ export class Passenger {
     let cx = x0 + 5;
     if (this.talk === "love") { heart(fb, cx, by + 4, PINK); cx += icon; }
     else if (this.talk === "scared") { fb.rect(cx, by + 3, 1, 5, BLUE); fb.rect(cx, by + 9, 1, 1, BLUE); fb.rect(cx + 2, by + 3, 1, 5, BLUE); fb.rect(cx + 2, by + 9, 1, 1, BLUE); cx += icon; }
-    drawText(fb, fitTo(text, tw), cx, by + 3, this.talk === "love" ? rgb(0xc8286a) : this.talk === "scared" ? rgb(0x2a5ab8) : INK);
+    drawText(fb, fitTo(text, tw), cx, by + 3, this.talk === "love" ? rgb(0xc8286a) : this.talk === "scared" ? rgb(0x2a5ab8) : this.talk === "angry" ? rgb(0x9b1836) : INK);
   }
 }
 

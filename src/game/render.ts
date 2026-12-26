@@ -369,7 +369,7 @@ export class Renderer {
   }
 
   private sprite(inst: SprInst, s: Seg, camX: number, camY: number, tint: number[], fogT: number, haze: Col, gateLabel?: string): void {
-    if (inst.name === "portal") return; // the tunnel mouth's solid sides (drawn as the building face)
+    if (inst.name === "portal" || this.race?.breakables.has(inst)) return;
     const facade=inst.hit>0 && inst.x<0 && (inst.name==='house_lit'||inst.name==='shack')
       ? s.landscape?.verge?.facade : undefined;
     const alpine=s.theme===11||s.forkLand?.left.snow!==undefined||s.forkLand?.right.snow!==undefined;

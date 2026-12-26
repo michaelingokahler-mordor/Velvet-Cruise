@@ -26,6 +26,7 @@ import { THEMES } from "./game/themes";
 import { STAGE_COUNT, MAX_SPEED } from "./game/config";
 import type { Gate } from "./game/track";
 import { Passenger, face } from "./game/passenger";
+import { losses } from "./game/breakables";
 import { Shouts } from "./game/shouts";
 import { DIFFS, Difficulty, DiffId, diffById } from "./game/difficulty";
 import { boardId, STAGE_BEST_KEY } from "./game/rules";
@@ -1321,9 +1322,19 @@ class MainScene extends Phaser.Scene {
     if (TUMBLETEST) (window as unknown as Record<string, unknown>).__spawn = (n: number, x: number) => this.race?.spawnAhead(n, x);
     recordStatistic('run_start');
     race.events = {
+      breakaway: ({kind}) => {
+        this.audio.breakaway(kind);
+        if (losses[kind] >= .05) {
+          this.lady.feel(losses[kind] >= .2 ? -5 : -2);
+          this.cleanT = this.calmT = 0;
+        }
+        this.lady.complain(kind);
+      },
+      release: () => { this.audio.whoosh(); this.lady.relieved(); },
       surface: (kind, speed) => { if (kind === 'strip') this.audio.stripKick(speed); else this.audio.dirtKick(speed); },
       gate: (g, r) => this.onGate(g, r),
       crash: (hard, car, tumble) => {
+        this.lady.interrupt();
         this.audio.crash(hard);
         if (tumble) {
           // the car flips: she has no breath to talk until she lands on the sand
@@ -1340,6 +1351,7 @@ class MainScene extends Phaser.Scene {
         if (car) this.rivalYell(car, "hit", true);
       },
       bump: (car) => {
+        this.lady.interrupt();
         this.audio.bump();
         this.lady.feel(-10);
         this.stageClean = this.runClean = false;
@@ -1480,6 +1492,14 @@ class MainScene extends Phaser.Scene {
         race.update(dt, ctl);
         // Test observers need each accelerated simulation step, not only the final frame.
         if (AUTOPILOT || TUMBLETEST) (window as unknown as Record<string, unknown>).__race = { state: race.state, timer: race.timer, stage: race.stage, times: race.stageTimes, score: race.score, crash: race.crashT, kmh: race.kmh, run: race.runTime, near: this.nearRun, clean: this.runClean, tumble: race.tumbleT, crashes: this.tumbleCount, ice: race.iceAmt, x: race.playerX, z: race.position, car: this.car.id, skin: race.visualSkin, roof: race.roof.phase, roofPosition: race.roof.position, rain: race.weatherAmt("rain"), snow: race.weatherAmt("snow") };
+      }
+      if (TUMBLETEST) {
+        const {hits, last, cargo, departing} = race.breakables;
+        (window as unknown as Record<string, unknown>).__roadside = {
+          hits, kind: last?.kind, before: last?.speed, caught: last?.caught, cargo: cargo?.kind,
+          release: departing?.reason, direction: departing?.direction, curve: race.playerSeg.curve,
+          line: this.lady.line,
+        };
       }
       if (AUTOPILOT) (window as unknown as Record<string, unknown>).__trk = race.track;
       this.hud.update(dt);

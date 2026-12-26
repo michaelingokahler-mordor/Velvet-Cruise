@@ -7,6 +7,10 @@ import { ROAD_W, SPR_S } from './config';
 import { cellRand, vnoise } from './terrain';
 
 export type HighwaySite = IndustrialSite | CityBlock | StopSite;
+export function highwayPlant(z:number,right:boolean):string {
+  const r=cellRand(z,right?2760:2759);
+  return z<1050?'bush_c':r<.28?'grass_a':r<.68?'bush_f':'bush_b';
+}
 interface Site { kind:HighwaySite; x:number; scale:number; flip:boolean }
 export interface HighwaySection {
   z:number;

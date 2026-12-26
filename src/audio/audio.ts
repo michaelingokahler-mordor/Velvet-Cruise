@@ -1,5 +1,6 @@
 // Sound: a synthesised flat-12 engine, tyre squeal, wind and impacts, plus
 // the radio (six looping songs) and short jingles.
+import type { Breakable } from '../game/breakables';
 
 export interface SongInfo { file: string; title: string; bpm: number; loopStart: number; loopEnd: number }
 export interface MusicJson { songs: SongInfo[]; jingles: Record<string, string> }
@@ -401,6 +402,27 @@ export class GameAudio {
     if (hard) { this.burst(0.4, "bandpass", 1400, 600, 0.2, 3, 0.25); this.tone(60, 0.4, "sine", 0.4, 0.3, 30); }
   }
   bump(): void { this.tone(110, 0.18, "sine", 0.45, 0, 50); this.burst(0.18, "lowpass", 1800, 200, 0.35); }
+  breakaway(kind: Breakable): void {
+    if (kind === 'beach_rail' || kind === 'hitch_rail' || kind === 'barrels' || kind === 'surfboards') {
+      for (let i=0; i<4; i++) {
+        this.burst(.085,'bandpass',3800,440,.17,1.4,i*.052);
+        this.tone((kind === 'barrels' ? 185 : 315) - i*28,.11,'triangle',.24,.052*i,86);
+      }
+    } else if (kind.startsWith('sign_') || kind === 'ice_sign' || kind === 'snow_marker') {
+      this.burst(.12,'highpass',4200,1400,.18);
+      this.tone(915,.31,'sine',.19,0,490);
+      this.tone(1570,.21,'sine',.11,.02,1320);
+    } else if (kind.startsWith('umbrella')) {
+      this.tone(230,.13,'triangle',.21,0,83);
+      this.burst(.43,'bandpass',700,3800,.24,1.4);
+    } else if (kind === 'cactus' || kind === 'saguaro' || kind === 'skull_post') {
+      this.burst(.19,'bandpass',2400,330,.3);
+      this.tone(270,.13,'triangle',.24,0,70);
+      this.tone(490,.19,'triangle',.16,.09,105);
+    } else {
+      this.burst(.37,'lowpass',3800,220,kind === 'tumbleweed' ? .13 : .26);
+    }
+  }
   /** A short rhythmic tyre strike on the painted kerb, distinct from loose sand. */
   stripKick(speedPct: number): void {
     const k = Math.max(.2, Math.min(1, speedPct));
@@ -525,10 +547,15 @@ export class GameAudio {
     return buf.duration;
   }
 
-  voice(mood: "love" | "scared" | "hurry" | "sad"): void {
+  voice(mood: "love" | "scared" | "hurry" | "sad" | "angry"): void {
     if (mood === "love") { this.tone(988, 0.09, "sine", 0.09, 0, 1318); this.tone(1318, 0.14, "sine", 0.08, 0.1, 1760); }
     else if (mood === "scared") { this.tone(1500, 0.16, "triangle", 0.09, 0, 820); this.tone(1400, 0.12, "triangle", 0.06, 0.15, 900); }
     else if (mood === "hurry") { this.tone(1175, 0.06, "sine", 0.08); this.tone(1175, 0.06, "sine", 0.08, 0.09); }
+    else if (mood === "angry") {
+      this.tone(920,.085,'triangle',.13,0,1380);
+      this.tone(1470,.08,'triangle',.12,.105,1220);
+      this.tone(1280,.17,'triangle',.12,.22,570);
+    }
     else { this.tone(880, 0.2, "sine", 0.07, 0, 660); this.tone(660, 0.3, "sine", 0.06, 0.2, 520); }
   }
 

@@ -4,7 +4,7 @@ import type { SpriteBank } from '../core/assets';
 import { drawText } from '../core/font';
 import { cellRand } from './terrain';
 import type { Seg, SprInst } from './track';
-import { lowLamp } from './thunder';
+import { highwayPlant, lowLamp } from './thunder';
 
 const cache=new WeakMap<Spr,Map<string,Spr>>();
 const dark=rgb(0x293342),seam=rgb(0x434d5a),steel=rgb(0x82919c),rim=rgb(0xc9d1cf);
@@ -115,9 +115,7 @@ export function highwayProp(base:Spr,s:Seg,p:SprInst,bank:SpriteBank):Spr {
   if(p.name==='gantry')return gantry(base,z);
   if(lowLamp(s,p))return bollard(base);
   if(p.name==='bush_a'&&!p.hit&&s.fork<0){
-    const r=cellRand(z,p.x>0?2760:2759);
-    const name=z<1050?'bush_c':r<.28?'grass_a':r<.68?'bush_f':'bush_b';
-    return bank.get(name)??base;
+    return bank.get(highwayPlant(z,p.x>0))??base;
   }
   return base;
 }

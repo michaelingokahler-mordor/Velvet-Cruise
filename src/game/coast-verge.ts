@@ -4,7 +4,7 @@ import { fitRoadsideBase } from './roadside-contact';
 import type { Seg } from './track';
 
 // All coordinates are in road half-widths, measured left of the centre.
-// Stored on the landscape only. The race still sees its original props.
+// Paving is visual. Fences and buildings are obstacles on the track.
 export interface VergeBand {
   inner:number; outer:number; farInner:number; farOuter:number; color:Col;
 }
@@ -72,7 +72,12 @@ export function* dressVerge(segs:Seg[],first:number,end:number):Generator<void> 
           strip(j,a-.20,a+.20,b-.20,b+.20,boards[1+(j&1)]);
         }
       }
-      if(bar||group%2===0)segs[i-4].sprites.push({name:'beach_rail',x:-(center(i-4)+.55),scale:2.1,hit:0,y:0,flip:false});
+      if (bar || group % 2 === 0) {
+        const fence = { name: 'beach_rail', x: -(center(i-4) + .55), scale: 2.1, hit: 0, y: 0, flip: false };
+        fitRoadsideBase(fence);
+        const segment = segs[i-4];
+        segment.sprites = [...segment.sprites, fence];
+      }
     }
     if(night&&!quiet) {
       // The window side and porch light fall off into one another on the

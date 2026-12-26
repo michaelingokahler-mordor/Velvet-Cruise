@@ -1,6 +1,7 @@
 // Run from the repository root. Read both sprite atlases, and exercise the
 // same swept collision and rendering code as the running game.
 import assert from 'node:assert/strict';
+import {assertContact} from './roadside-assertions.mjs';
 import {resolve} from 'node:path';
 import {rendererModule,loadBanks} from './plus-render-support.mjs';
 
@@ -105,20 +106,21 @@ for(const o of samples){
   for(const delta of [-.01,.01]){
     const r=drive(z-1,x+side*delta,.62,p.br);
     r.collide(dt,.62);
-    assert.equal(r.crashT>0,delta>0,'lateral limit '+label(o));
+    assertContact(m,r,p,delta>0,.62,'lateral limit '+label(o));
   }
   for(const distance of [2.01,2,1.99]){
     const r=drive(z-distance,x+side*.01,.62,p.br);
     r.collide(dt,.62);
-    assert.equal(r.crashT>0,distance<=2,'front limit '+label(o));
+    assertContact(m,r,p,distance<=2,.62,'front limit '+label(o));
   }
   // Even a long frame that crosses the entire object cannot skip the hit.
   const swept=drive(z-2.5,x+side*.1,.99,p.br);
   swept.update(.05,{steer:0,throttle:1,brake:0});
-  assert.ok(swept.playerZ>s.i*m.SEG_LEN&&swept.crashT>0,'skipped '+label(o));
+  assert.ok(swept.playerZ>s.i*m.SEG_LEN,'skipped '+label(o));
+  assertContact(m,swept,p,true,.99,p.name+' sweep');
   const clear=drive(z+1,x+side*.01,.99,p.br);
   clear.collide(.05,.99,x-side*.1,s.i-3);
-  assert.equal(clear.crashT,0,'late contact '+label(o));
+  assertContact(m,clear,p,false,.99,p.name+' late contact');
 }
 
 // Capture only the sprite blits before occlusion. Dust and shadows cannot
@@ -151,10 +153,10 @@ function approach(o,speed,overlap){
     const hit=p.hit;p.hit=0;
     try {control.update(dt,input);} finally {p.hit=hit;}
     assert.ok(!control.crashT&&control.speed>0,'blocked control '+label(o));
-    if(!r.crashT&&r.speed>0)continue;
+    if (!r.crashT && r.speed>0 && !r.breakables.has(p)) continue;
     const distance=s.i-r.playerZ/m.SEG_LEN;
     assert.ok(distance>=0&&distance<=2,label(o));
-    assert.ok(speed>.18?r.crashT>0:!r.crashT&&!r.speed,label(o));
+    assertContact(m,r,p,true,speed,p.name+' approach');
     return overlap(control,o);
   }
   assert.fail('no reaction to '+label(o));

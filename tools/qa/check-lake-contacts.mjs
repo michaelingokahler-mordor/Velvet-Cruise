@@ -1,6 +1,7 @@
 // Run with npm run qa:lake. The masks below use actual game blits before
 // occlusion. Glows, shadows and the player's dust are not solid objects.
 import assert from 'node:assert/strict';
+import {assertContact} from './roadside-assertions.mjs';
 import {resolve} from 'node:path';
 import {rendererModule,loadBanks,contactMask} from './plus-render-support.mjs';
 
@@ -45,19 +46,20 @@ function boundaries(track,o){
   for(const dx of [-.01,.01]){
     const r=drive(track,z-anchor-1,x+side*dx,.62);
     r.collide(dt,.62);
-    assert.equal(r.crashT>0,dx>0,'lateral limit '+label(o));
+    assertContact(m,r,p,dx>0,.62,'lateral limit '+label(o));
   }
   for(const d of [2.01,2,1.99]){
     const r=drive(track,z-anchor-d,x+side*.01,.62);
     r.collide(dt,.62);
-    assert.equal(r.crashT>0,d<=2,'front limit '+label(o));
+    assertContact(m,r,p,d<=2,.62,'front limit '+label(o));
   }
   const swept=drive(track,z-anchor-2.5,x+side*.1,.99);
   swept.update(.05,{steer:0,throttle:1,brake:0});
-  assert.ok(swept.playerZ>s.i*m.SEG_LEN&&swept.crashT>0,'skipped '+label(o));
+  assert.ok(swept.playerZ>s.i*m.SEG_LEN,'skipped '+label(o));
+  assertContact(m,swept,p,true,.99,p.name+' sweep');
   const clear=drive(track,z-anchor+1,x+side*.01,.99);
   clear.collide(.05,.99,x-side*.1,s.i-3);
-  assert.equal(clear.crashT,0,'late contact '+label(o));
+  assertContact(m,clear,p,false,.99,p.name+' late contact');
 }
 
 // Keep a second car on the same line with the target disabled. Check
@@ -71,10 +73,10 @@ function approach(track,o,speed,overlap){
     const hit=p.hit;p.hit=0;
     try {control.update(dt,input);} finally {p.hit=hit;}
     assert.ok(!control.crashT&&control.speed>0,'blocked control '+label(o));
-    if(!r.crashT&&r.speed>0)continue;
+    if (!r.crashT && r.speed>0 && !r.breakables.has(p)) continue;
     const distance=s.i-r.playerZ/m.SEG_LEN;
     assert.ok(distance>=0&&distance<=2,label(o));
-    assert.ok(speed>.18?r.crashT>0:!r.crashT&&!r.speed,label(o));
+    assertContact(m,r,p,true,speed,p.name+' approach');
     return overlap(control,o);
   }
   assert.fail('no reaction to '+label(o));

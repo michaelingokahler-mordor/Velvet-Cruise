@@ -1,5 +1,6 @@
 // Verify the actual city layout, collision response and opaque pixels at contact.
 import assert from 'node:assert/strict';
+import {assertContact} from './roadside-assertions.mjs';
 import {resolve} from 'node:path';
 import {rendererModule, loadBanks} from './plus-render-support.mjs';
 
@@ -89,11 +90,10 @@ function approach(mode, {s,p,side}, speed) {
     p.hit = 0;
     try { control.update(dt,input); } finally { p.hit = hit; }
     assert.ok(control.speed>0 && !control.crashT);
-    if (race.crashT===0 && race.speed>0) continue;
+    if (!race.crashT && race.speed>0 && !race.breakables.has(p)) continue;
     const distance = s.i-race.playerZ/m.SEG_LEN;
     assert.ok(distance>=0 && distance<=2,'incorrect contact distance '+distance);
-    if (speed>.18) assert.ok(race.crashT>0);
-    else assert.ok(!race.crashT && race.speed===0);
+    assertContact(m,race,p,true,speed,p.name+' approach');
     const pixels = overlap(mode,control,p);
     assert.ok(pixels>0,mode+' '+p.name+' at +'+(s.i-start)+' missed the car');
     return pixels;
@@ -118,21 +118,22 @@ for (const {s,p,side} of [...sites,...portals]) {
   for (const dx of [-.01,0,.01]) {
     const race=drive(z-1,touch+side*dx,.62);
     race.collide(dt,.62);
-    assert.equal(race.crashT>0,dx>0,p.name+' boundary at +'+(s.i-start));
+    assertContact(m,race,p,dx>0,.62,p.name+' boundary at +'+(s.i-start));
   }
   for (const distance of [2.01,2,1.99]) {
     const race=drive(z-distance,touch+side*.01,.62);
     race.collide(dt,.62);
-    assert.equal(race.crashT>0,distance<=2,p.name+' approach at +'+(s.i-start));
+    assertContact(m,race,p,distance<=2,.62,p.name+' approach at +'+(s.i-start));
   }
   // A 50 ms update can carry the car past the entire obstacle.
   const race = drive(z-2.5,touch+side*.1,.99);
   race.update(.05,{steer:0, throttle:1, brake:0});
-  assert.ok(race.playerZ>s.i*m.SEG_LEN && race.crashT>0,'missed sweep at +'+(s.i-start));
+  assert.ok(race.playerZ>s.i*m.SEG_LEN,'missed sweep at +'+(s.i-start));
+  assertContact(m,race,p,true,.99,p.name+' sweep');
   // Moving across an obstacle's lateral line only *after* passing it is safe.
   const clear = drive(z+1,touch+side*.01,.99);
   clear.collide(.05,.99,touch-side*.1,s.i-3);
-  assert.equal(clear.crashT,0);
+  assertContact(m,clear,p,false,.99,p.name+' late contact');
 }
 for (const mode of ['classic','plus']) {
   checkAtlas(banks[mode]);

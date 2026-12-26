@@ -670,6 +670,22 @@
    "id": "pass.sad",
    "text": "Oh no..."
   },
+  { "id": "pass.shade", "text": "We have a roof!" },
+  { "id": "pass.surf", "text": "Who said surfing?!" },
+  { "id": "pass.ouch", "text": "Ouch! It prickles!" },
+  { "id": "pass.left", "text": "It said LEFT!" },
+  { "id": "pass.right", "text": "It said RIGHT!" },
+  { "id": "pass.iceSign", "text": "It said ICE!" },
+  { "id": "pass.slalom", "text": "This isn't slalom!" },
+  { "id": "pass.melt", "text": "He's melting!" },
+  { "id": "pass.skull", "text": "No hitchhikers!" },
+  { "id": "pass.fence", "text": "Who's paying?!" },
+  { "id": "pass.barrel", "text": "There goes the wine!" },
+  { "id": "pass.hay", "text": "I'm not a horse!" },
+  { "id": "pass.leaves", "text": "My hair!" },
+  { "id": "pass.weed", "text": "Dust everywhere!" },
+  { "id": "pass.repeat", "text": "I'm driving back!" },
+  { "id": "pass.gone", "text": "Finally!" },
   {
    "id": "rival.hit1",
    "text": "Stop racing!"
